@@ -21,11 +21,6 @@ function loadDotEnv() {
   }
 }
 
-function readJson(filePath, fallback) {
-  if (!fs.existsSync(filePath)) return fallback;
-  return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-}
-
 function bool(value, fallback = false) {
   if (value === undefined || value === '') return fallback;
   return ['1', 'true', 'yes', 'on'].includes(String(value).toLowerCase());
@@ -34,7 +29,6 @@ function bool(value, fallback = false) {
 function loadConfig() {
   loadDotEnv();
   const root = path.join(__dirname, '..');
-  const preview = readJson(path.join(root, 'config', 'preview.json'), {});
   const previewMode = bool(process.env.PREVIEW_MODE, false);
 
   const disagreementRaw = process.env.DISAGREEMENT_THRESHOLD;
@@ -52,13 +46,8 @@ function loadConfig() {
     disagreementThreshold:
       disagreementRaw !== undefined && disagreementRaw !== ''
         ? Number(disagreementRaw)
-        : previewMode
-          ? preview.disagreementThresholdExample
-          : null,
-    disagreementThresholdIsExample: previewMode && (disagreementRaw === undefined || disagreementRaw === ''),
-    scoreCombination:
-      combinationRaw || (previewMode ? preview.scoreCombinationExample : ''),
-    scoreCombinationIsExample: previewMode && !combinationRaw,
+        : 3,
+    scoreCombination: combinationRaw || 'median',
     db: {
       host: process.env.DB_HOST || '127.0.0.1',
       port: Number(process.env.DB_PORT || 3306),
@@ -78,7 +67,15 @@ function loadConfig() {
     storage: {
       driver: process.env.STORAGE_DRIVER || (previewMode ? 'local' : 'drive'),
       localRoot: path.join(root, 'storage'),
-      googleServiceAccountJson: process.env.GOOGLE_SERVICE_ACCOUNT_JSON || '',
+      googleOAuth: {
+        clientId: process.env.GOOGLE_OAUTH_CLIENT_ID || '',
+        clientSecret: process.env.GOOGLE_OAUTH_CLIENT_SECRET || '',
+        redirectUri: process.env.GOOGLE_OAUTH_REDIRECT_URI || 'http://127.0.0.1:53682/oauth2callback',
+        refreshToken: process.env.GOOGLE_OAUTH_REFRESH_TOKEN || '',
+        tokenPath: process.env.GOOGLE_OAUTH_TOKEN_PATH || path.join(root, 'data', 'google-drive-oauth.json'),
+        accountEmail: process.env.GOOGLE_OAUTH_ACCOUNT_EMAIL || 'szilagyipal@gmail.com',
+        scope: 'https://www.googleapis.com/auth/drive.file',
+      },
       folders: {
         root: process.env.DRIVE_ROOT_FOLDER_ID || '16pNHEN92VJl1GSBzyBUKU_dmWTc44pdn',
         new_submissions: process.env.DRIVE_NEW_SUBMISSIONS_FOLDER_ID || '13xThLaRgAQa7JvCm5PDXG6e4jiP_nbA_',

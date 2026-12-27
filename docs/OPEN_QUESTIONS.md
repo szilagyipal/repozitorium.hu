@@ -1,11 +1,9 @@
 # Open questions and configuration
 
-These items are not decided. The first working version leaves them configurable or marked as open. Preview uses labeled example values only.
+These items are not decided. The working version leaves them configurable or marked as open.
 
 ## Screening
 
-- What counts as a substantial disagreement between AI models. Configure `DISAGREEMENT_THRESHOLD`. Preview uses `2` from `config/preview.json` and labels it as an example.
-- How the scores of several models are combined. Configure `SCORE_COMBINATION` as `mean` or `median` after a decision. Preview uses `mean` and labels it as an example.
 - Which AI models and providers will be used, and whether processing on Pal's computers involves any other provider.
 
 ## Privacy and consent
@@ -24,6 +22,7 @@ These items are not decided. The first working version leaves them configurable 
 - Email provider for `repozitorium@jovogazdasag.eu`.
 - Whether a public profile remains after account deletion if published papers are kept. The current implementation keeps the paper and author names on the paper, and removes the login.
 - DNS, Cloudflare, and a valid HTTPS certificate for `repozitorium.hu` are still pending, as recorded in the README.
+- Google Drive OAuth credentials and the first authorization of `szilagyipal@gmail.com` have not been created. See `docs/GOOGLE_DRIVE_OAUTH.md`.
 
 ## Implementation choices that are not project rules
 

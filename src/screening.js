@@ -52,7 +52,7 @@ function modelsDisagree(runs, threshold) {
   if (threshold === null || threshold === undefined || Number.isNaN(Number(threshold))) {
     throw new Error('DISAGREEMENT_THRESHOLD is not configured');
   }
-  return maxDisagreement(runs) > Number(threshold);
+  return maxDisagreement(runs) >= Number(threshold);
 }
 
 function mergeFindings(runs) {

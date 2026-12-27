@@ -169,7 +169,7 @@ describe('repozitorium main flows', () => {
 
     const review = await request(jar, `/account/papers/${paper.id}`);
     const reviewHtml = await review.text();
-    assert.match(reviewHtml, /7\.67|8/);
+    assert.match(reviewHtml, /8\.5|7\.83|8/);
     const publishCsrf = (reviewHtml.match(/name="_csrf" value="([a-f0-9]+)"/) || [])[1];
     const publish = await request(jar, `/account/papers/${paper.id}/publish`, {
       method: 'POST',

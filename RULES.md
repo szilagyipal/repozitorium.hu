@@ -43,7 +43,8 @@ This repository is the main hub for the website. The rules and methods of the pr
 - Citation accuracy, originality, and methodology are each scored from 1 to 10.
 - The overall score is the average of those three scores.
 - If the AI models disagree substantially, a third model is asked. If they still disagree, the paper is referred to the project owner for review.
-- No numeric threshold for what counts as a substantial disagreement has been decided.
+- A difference of 3 or more points in any category between AI models is a substantial disagreement.
+- The scores of the AI models are combined with the median for each category. For two values, the median is the average of the two. The overall score remains the average of the three category scores.
 
 ### After publication
 
@@ -78,6 +79,7 @@ This repository is the main hub for the website. The rules and methods of the pr
 - The website is hosted on GoDaddy Web Hosting (cPanel). `repozitorium.hu` is an addon domain there, with document root `public_html/repozitorium.hu`.
 - Cloudflare is the DNS provider. The nameservers at Rackhost were changed to Cloudflare. At the time of this update, public DNS lookups still showed the earlier nameservers, so propagation and HTTPS for the new site may still be pending.
 - Papers are hosted on Google Drive at the start. The Drive storage stays private; the website is what makes a published paper downloadable.
+- The website uploads papers to Google Drive with the project owner's authorized personal Google account, `szilagyipal@gmail.com`, through OAuth. A service account is not used, because it generally cannot upload files into a personal Drive.
 - This GitHub repository, containing the rules and methods, is public.
 
 ## 3. Proposed details
@@ -92,8 +94,6 @@ These are proposals only. They are not decided.
 
 ## 4. Open questions
 
-- What counts as a substantial disagreement between AI models. No numeric threshold has been decided.
-- How the scores of several models are combined into the 1 to 10 scores shown to the author.
 - How long account data is kept after the account is deleted, apart from the deletion of unpublished submissions and the author's choice about published papers.
 - The exact text of the privacy notice and of the submission consent, which still need review and data-protection approval.
 - Whether permission for AI providers to train on uploaded papers should be a separate, optional consent.

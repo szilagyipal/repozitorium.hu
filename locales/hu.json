@@ -149,8 +149,6 @@
   "operatorResolve": "Eredmény rögzítése",
   "screeningPending": "A vizsgálat még nem készült el.",
   "modelRuns": "Modellfutások",
-  "thresholdNote": "Az eltérés küszöbe még nincs eldöntve. Az előnézet példaküszöböt használ.",
-  "combinationNote": "A több modell pontszámainak összesítése még nincs eldöntve. Az előnézet példamódszert használ.",
   "homeSearchResults": "Keresési eredmények",
   "backHome": "Vissza a kezdőlapra"
 }

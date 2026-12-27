@@ -149,8 +149,6 @@
   "operatorResolve": "Record result",
   "screeningPending": "Screening is not finished yet.",
   "modelRuns": "Model runs",
-  "thresholdNote": "The disagreement threshold is not decided yet. Preview uses an example threshold.",
-  "combinationNote": "How several model scores are combined is not decided yet. Preview uses an example method.",
   "homeSearchResults": "Search results",
   "backHome": "Back to home"
 }

@@ -720,12 +720,8 @@ async function createApp(options = {}) {
     if (!req.user.email_verified_at) {
       return page(req, res, t(req.locale, 'submitTitle'), `<h1>${escapeHtml(t(req.locale, 'needVerify'))}</h1>`);
     }
-    const extraNotes = [];
-    if (config.disagreementThresholdIsExample) extraNotes.push(`<p class="hint">${escapeHtml(t(req.locale, 'thresholdNote'))}</p>`);
-    if (config.scoreCombinationIsExample) extraNotes.push(`<p class="hint">${escapeHtml(t(req.locale, 'combinationNote'))}</p>`);
     const body = `
       <h1>${escapeHtml(t(req.locale, 'submitTitle'))}</h1>
-      ${extraNotes.join('')}
       <p><a href="/privacy">${escapeHtml(t(req.locale, 'readPrivacy'))}</a> · <a href="/consent">${escapeHtml(t(req.locale, 'readConsent'))}</a></p>
       <form class="stack section-form" method="post" action="/submit" enctype="multipart/form-data">
         <input type="hidden" name="_csrf" value="${escapeHtml(req.session.csrf_token)}">

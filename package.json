@@ -13,6 +13,8 @@
     "migrate": "node scripts/migrate.js",
     "seed": "node scripts/seed-preview.js",
     "recheck": "node scripts/recheck.js",
+    "authorize-drive": "node scripts/authorize-drive.js",
+    "check-drive": "node scripts/check-drive-access.js",
     "build:preview": "esbuild src/agentation-preview.jsx --bundle --outfile=public/js/agentation.js --format=iife",
     "test": "npm run build:preview && node --test tests/*.test.js"
   },

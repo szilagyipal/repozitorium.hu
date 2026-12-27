@@ -2,7 +2,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const { Readable } = require('stream');
 const { google } = require('googleapis');
+const { createOAuthClient } = require('./drive-oauth');
 
 const FOLDER_KEYS = ['new_submissions', 'awaiting_confirmation', 'published', 'withdrawn'];
 
@@ -45,15 +47,8 @@ function createLocalStorage(config) {
 }
 
 function createDriveStorage(config) {
-  if (!config.storage.googleServiceAccountJson) {
-    throw new Error('GOOGLE_SERVICE_ACCOUNT_JSON is required when STORAGE_DRIVER=drive');
-  }
-  const credentials = JSON.parse(config.storage.googleServiceAccountJson);
-  const auth = new google.auth.GoogleAuth({
-    credentials,
-    scopes: ['https://www.googleapis.com/auth/drive'],
-  });
-  const drive = google.drive({ version: 'v3', auth });
+  const { client } = createOAuthClient(config);
+  const drive = google.drive({ version: 'v3', auth: client });
 
   function folderId(folderKey) {
     const id = config.storage.folders[folderKey];
@@ -71,16 +66,16 @@ function createDriveStorage(config) {
         },
         media: {
           mimeType: 'application/pdf',
-          body: require('stream').Readable.from(buffer),
+          body: Readable.from(buffer),
         },
         fields: 'id',
-        supportsAllDrives: true,
+        supportsAllDrives: false,
       });
       return response.data.id;
     },
     async get(folderKey, storageKey) {
       const response = await drive.files.get(
-        { fileId: storageKey, alt: 'media', supportsAllDrives: true },
+        { fileId: storageKey, alt: 'media' },
         { responseType: 'arraybuffer' }
       );
       return Buffer.from(response.data);
@@ -90,12 +85,27 @@ function createDriveStorage(config) {
         fileId: storageKey,
         addParents: folderId(toKey),
         removeParents: folderId(fromKey),
-        supportsAllDrives: true,
         fields: 'id, parents',
       });
     },
     async remove(folderKey, storageKey) {
-      await drive.files.delete({ fileId: storageKey, supportsAllDrives: true });
+      await drive.files.delete({ fileId: storageKey });
+    },
+    async checkFolderAccess() {
+      const results = {};
+      for (const key of FOLDER_KEYS) {
+        const id = folderId(key);
+        const response = await drive.files.get({
+          fileId: id,
+          fields: 'id, name, mimeType',
+        });
+        results[key] = {
+          id: response.data.id,
+          name: response.data.name,
+          mimeType: response.data.mimeType,
+        };
+      }
+      return results;
     },
   };
 }
@@ -105,4 +115,4 @@ function createStorage(config) {
   return createLocalStorage(config);
 }
 
-module.exports = { createStorage };
+module.exports = { createStorage, createDriveStorage };

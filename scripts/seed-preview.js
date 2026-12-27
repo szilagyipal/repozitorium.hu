@@ -85,7 +85,7 @@ async function seed() {
     );
     const job = await query(
       `INSERT INTO screening_jobs (paper_id, status, disagreement_threshold, score_combination, created_at, completed_at)
-       VALUES (:paper, 'completed', :threshold, 'mean', :now, :now)`,
+       VALUES (:paper, 'completed', :threshold, 'median', :now, :now)`,
       { paper: paperResult.insertId, threshold: config.disagreementThreshold, now: nowSql() }
     );
     await query(

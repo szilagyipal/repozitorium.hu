@@ -55,7 +55,9 @@ Rules enforced by the app:
 - At least two models are required.
 - Each of citation accuracy, originality, and methodology is scored from 1 to 10.
 - The overall score is the average of those three scores.
-- If the first two models disagree by more than the configured threshold, a third model is required.
+- Category scores are combined with the median. For two values, the median is the average of the two.
+- The overall score is the average of the three category scores.
+- A difference of 3 or more points in any category is a substantial disagreement. If the first two models disagree substantially, a third model is required.
 - If they still disagree, the paper is referred to Pal.
 - Results stay private until the author confirms publication.
 

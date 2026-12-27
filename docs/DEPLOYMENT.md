@@ -29,7 +29,7 @@ Use encrypted connections for every hop:
 3. Set environment variables from `.env.example`. Generate new values for `SESSION_SECRET`, `SCREENING_API_TOKEN`, and `OPERATOR_API_TOKEN`.
 4. Set `PREVIEW_MODE=0`, `STORAGE_DRIVER=drive`, and `FORCE_HTTPS=1` only after HTTPS works.
 5. Place the approved privacy notice and consent texts on the server, and point `PRIVACY_NOTICE_*_PATH` and `CONSENT_TEXT_*_PATH` at those files. Do not commit unapproved drafts to this public repository.
-6. Create a Google service account, share **only** the private Drive folders with that account, and store the JSON in an environment variable, not in git.
+6. Authorize Google Drive with Pal's personal account `szilagyipal@gmail.com` as described in `docs/GOOGLE_DRIVE_OAUTH.md`. Store the OAuth client secret and refresh token in the environment or in the gitignored token file, not in git.
 7. Keep the Drive folders private. The website serves files after access checks.
 8. Add a cron job for `npm run recheck` or call `GET /api/screening/rechecks` from the screening assistant. Rechecks are due every three months after publication.
 9. Run `npm install --omit=dev` in the application root, then restart the Node.js app.
@@ -44,7 +44,7 @@ npm install
 npm run preview
 ```
 
-Preview uses clearly labeled example data, a local mailbox at `/preview/mailbox`, and example screening settings that are **not** project decisions.
+Preview uses clearly labeled example data and a local mailbox at `/preview/mailbox`. Screening uses the decided threshold of 3 points and median score combination.
 
 ## What is not done here
 
