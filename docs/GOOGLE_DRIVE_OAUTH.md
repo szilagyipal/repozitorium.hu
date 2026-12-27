@@ -2,7 +2,7 @@
 
 The website stores papers in Pal Szilagyi's private Google Drive. Uploads use Pal's own authorized personal Google account, `szilagyipal@gmail.com`, through OAuth. A service account is not used, because a service account generally cannot upload files into a personal Drive.
 
-Do not create credentials or connect the real account until Pal asks. Do not commit client secrets, refresh tokens, or token files.
+The Google OAuth app is in production, and Drive authorization has been renewed. Do not commit client secrets, refresh tokens, or token files.
 
 ## Scope
 
@@ -32,7 +32,7 @@ Folder IDs:
 - Published papers: `1J4EioQscls5aVFuPdzjxnnLEl3lMxF6M`
 - Withdrawn papers: `1mWsudCZMxewofhZujZZkR7cQCAQtypfl`
 
-## One-time authorization, when Pal asks
+## Authorization
 
 1. In Google Cloud, create an OAuth client for this website. Use an authorized redirect URI that matches `GOOGLE_OAUTH_REDIRECT_URI`. For a local setup that can be `http://127.0.0.1:53682/oauth2callback`. Production must use HTTPS.
 2. Put the client ID and client secret in the server environment, not in git.

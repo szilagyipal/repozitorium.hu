@@ -78,10 +78,11 @@ This repository is the main hub for the website. The rules and methods of the pr
 
 - The domain repozitorium.hu is registered at Rackhost.
 - The website is hosted on GoDaddy Web Hosting (cPanel). `repozitorium.hu` is an addon domain there, with document root `public_html/repozitorium.hu`.
-- Cloudflare is the DNS provider. The nameservers at Rackhost were changed to Cloudflare. At the time of this update, public DNS lookups still showed the earlier nameservers, so propagation and HTTPS for the new site may still be pending.
+- Cloudflare is the DNS provider. HTTPS now works on `repozitorium.hu` and `www.repozitorium.hu`.
 - Papers are hosted on Google Drive at the start. The Drive storage stays private; the website is what makes a published paper downloadable.
 - The website uploads papers to Google Drive with the project owner's authorized personal Google account, `szilagyipal@gmail.com`, through OAuth. A service account is not used, because it generally cannot upload files into a personal Drive.
 - Drive access uses the `drive.file` scope. The website stores papers in private folders created by the app under `A REPOZITORIUM`.
+- The Google OAuth app is in production, and Drive authorization has been renewed.
 - This GitHub repository, containing the rules and methods, is public.
 
 ## 3. Proposed details

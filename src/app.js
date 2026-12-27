@@ -247,6 +247,10 @@ async function createApp(options = {}) {
       });
       return;
     }
+    const currentPapers = await query(`SELECT id, status, deleted_at FROM papers WHERE id = :id`, { id: paper.id });
+    if (!currentPapers[0] || currentPapers[0].deleted_at || ['deleted', 'withdrawn'].includes(currentPapers[0].status)) {
+      return;
+    }
     const combined = combineScores(runs, config.scoreCombination);
     const findings = mergeFindings(runs);
     await query(
@@ -355,7 +359,13 @@ async function createApp(options = {}) {
   app.get('/papers/:publicId', async (req, res, next) => {
     try {
       const paper = await loadPaperByPublicId(req.params.publicId);
-      if (!paper) return page(req, res, t(req.locale, 'notFound'), `<h1>${escapeHtml(t(req.locale, 'notFound'))}</h1>`);
+      if (!paper) {
+        const notices = await query(`SELECT paper_public_id FROM withdrawal_notices WHERE paper_public_id = :id`, {
+          id: req.params.publicId,
+        });
+        if (notices[0]) return res.redirect(`/withdrawn/${notices[0].paper_public_id}`);
+        return page(req, res, t(req.locale, 'notFound'), `<h1>${escapeHtml(t(req.locale, 'notFound'))}</h1>`);
+      }
       if (paper.status === 'withdrawn') return res.redirect(`/withdrawn/${paper.public_id}`);
       if (paper.status !== 'published') {
         return res.status(404).send(layout({
@@ -913,15 +923,26 @@ async function createApp(options = {}) {
     }
   });
 
-  async function withdrawPaper(paper) {
+  async function purgeScreeningData(paperId) {
+    const jobs = await query(`SELECT id FROM screening_jobs WHERE paper_id = :id`, { id: paperId });
+    for (const job of jobs) {
+      await query(`DELETE FROM screening_model_runs WHERE job_id = :id`, { id: job.id });
+    }
+    await query(`DELETE FROM screening_results WHERE paper_id = :id`, { id: paperId });
+    await query(`DELETE FROM screening_jobs WHERE paper_id = :id`, { id: paperId });
+    await query(`DELETE FROM rechecks WHERE paper_id = :id`, { id: paperId });
+    await query(`UPDATE consent_records SET paper_id = NULL WHERE paper_id = :id`, { id: paperId });
+  }
+
+  async function removePaperRecord(paper) {
     if (paper.storage_key) {
       await storage.remove(paper.storage_folder, paper.storage_key);
     }
-    await query(`DELETE FROM screening_results WHERE paper_id = :id`, { id: paper.id });
-    await query(
-      `UPDATE papers SET status = 'withdrawn', storage_key = '', withdrawn_at = :now, updated_at = :now WHERE id = :id`,
-      { now: nowSql(), id: paper.id }
-    );
+    await purgeScreeningData(paper.id);
+    await query(`DELETE FROM papers WHERE id = :id`, { id: paper.id });
+  }
+
+  async function withdrawPaper(paper) {
     await query(
       `INSERT INTO withdrawal_notices (paper_public_id, title, author_names, withdrawn_at)
        VALUES (:public_id, :title, :authors, :withdrawn)
@@ -933,6 +954,7 @@ async function createApp(options = {}) {
         withdrawn: nowSql(),
       }
     );
+    await removePaperRecord(paper);
   }
 
   app.post('/account/papers/:id/withdraw', async (req, res, next) => {
@@ -961,12 +983,7 @@ async function createApp(options = {}) {
       });
       const paper = rows[0];
       if (!paper || ['published', 'withdrawn'].includes(paper.status)) return res.status(400).send('invalid');
-      if (paper.storage_key) await storage.remove(paper.storage_folder, paper.storage_key);
-      await query(`DELETE FROM screening_results WHERE paper_id = :id`, { id: paper.id });
-      await query(
-        `UPDATE papers SET status = 'deleted', storage_key = '', deleted_at = :now, updated_at = :now WHERE id = :id`,
-        { now: nowSql(), id: paper.id }
-      );
+      await removePaperRecord(paper);
       setFlash(res, t(req.locale, 'deletedOk'));
       res.redirect('/account');
     } catch (err) {
@@ -1001,18 +1018,17 @@ async function createApp(options = {}) {
         if (paper.status === 'published') {
           if (choice === 'withdraw') await withdrawPaper(paper);
         } else if (paper.status !== 'withdrawn') {
-          if (paper.storage_key) await storage.remove(paper.storage_folder, paper.storage_key);
-          await query(`DELETE FROM screening_results WHERE paper_id = :id`, { id: paper.id });
-          await query(
-            `UPDATE papers SET status = 'deleted', storage_key = '', deleted_at = :now, updated_at = :now WHERE id = :id`,
-            { now: nowSql(), id: paper.id }
-          );
+          await removePaperRecord(paper);
         }
       }
       await query(`DELETE FROM sessions WHERE user_id = :id`, { id: req.user.id });
+      await query(`DELETE FROM email_tokens WHERE user_id = :id`, { id: req.user.id });
+      if (config.previewMode) {
+        await query(`DELETE FROM preview_emails WHERE to_email = :email`, { email: req.user.email });
+      }
       await query(
-        `UPDATE users SET email = :email, password_hash = 'deleted', display_name = '', show_email_public = 0,
-         deleted_at = :now WHERE id = :id`,
+        `UPDATE users SET email = :email, password_hash = 'deleted', display_name = '', mtmt_id = '', mtmt_url = '',
+         orcid = '', affiliation = '', show_email_public = 0, email_verified_at = NULL, deleted_at = :now WHERE id = :id`,
         { email: `deleted-${req.user.id}@invalid.local`, now: nowSql(), id: req.user.id }
       );
       res.clearCookie('repo_session');
@@ -1127,9 +1143,12 @@ async function createApp(options = {}) {
       if (!requireScreeningAuth(req, res)) return;
       const jobs = await query(`SELECT * FROM screening_jobs WHERE id = :id`, { id: req.params.id });
       if (!jobs[0]) return res.status(404).json({ error: 'not_found' });
-      const papers = await query(`SELECT id, public_id, title, abstract, authors_json, references_text, doi, status FROM papers WHERE id = :id`, {
+      const papers = await query(`SELECT id, public_id, title, abstract, authors_json, references_text, doi, status, deleted_at FROM papers WHERE id = :id`, {
         id: jobs[0].paper_id,
       });
+      if (!papers[0] || papers[0].deleted_at || ['deleted', 'withdrawn'].includes(papers[0].status)) {
+        return res.status(404).json({ error: 'not_found' });
+      }
       const runs = await query(`SELECT * FROM screening_model_runs WHERE job_id = :id`, { id: jobs[0].id });
       res.json({ job: jobs[0], paper: papers[0], runs });
     } catch (err) {
@@ -1144,7 +1163,9 @@ async function createApp(options = {}) {
       if (!jobs[0]) return res.status(404).json({ error: 'not_found' });
       const papers = await query(`SELECT * FROM papers WHERE id = :id`, { id: jobs[0].paper_id });
       const paper = papers[0];
-      if (!paper || !paper.storage_key) return res.status(404).json({ error: 'not_found' });
+      if (!paper || paper.deleted_at || ['deleted', 'withdrawn'].includes(paper.status) || !paper.storage_key) {
+        return res.status(404).json({ error: 'not_found' });
+      }
       const buffer = await storage.get(paper.storage_folder, paper.storage_key);
       res.setHeader('Content-Type', 'application/pdf');
       res.send(buffer);
@@ -1161,9 +1182,14 @@ async function createApp(options = {}) {
       if (!job) return res.status(404).json({ error: 'not_found' });
       const papers = await query(`SELECT * FROM papers WHERE id = :id`, { id: job.paper_id });
       const paper = papers[0];
+      if (!paper || paper.deleted_at || ['deleted', 'withdrawn'].includes(paper.status)) {
+        return res.status(409).json({ error: 'paper_unavailable' });
+      }
       const citation = assertScore(req.body.citation_accuracy, 'citation_accuracy');
       const originality = assertScore(req.body.originality, 'originality');
       const methodology = assertScore(req.body.methodology, 'methodology');
+      const jobStillThere = await query(`SELECT id FROM screening_jobs WHERE id = :id`, { id: job.id });
+      if (!jobStillThere[0]) return res.status(409).json({ error: 'paper_unavailable' });
       await query(
         `INSERT INTO screening_model_runs
           (job_id, model_name, model_channel, citation_accuracy, originality, methodology, findings_json, created_at)
@@ -1179,9 +1205,15 @@ async function createApp(options = {}) {
           created: nowSql(),
         }
       );
+      const stillThere = await query(`SELECT id, status, deleted_at FROM papers WHERE id = :id`, { id: paper.id });
+      if (!stillThere[0] || stillThere[0].deleted_at || ['deleted', 'withdrawn'].includes(stillThere[0].status)) {
+        await query(`DELETE FROM screening_model_runs WHERE job_id = :id`, { id: job.id });
+        return res.status(409).json({ error: 'paper_unavailable' });
+      }
       await query(`UPDATE screening_jobs SET status = 'screening' WHERE id = :id`, { id: job.id });
       await query(`UPDATE papers SET status = 'screening', updated_at = :now WHERE id = :id`, { now: nowSql(), id: paper.id });
       const updatedJobs = await query(`SELECT * FROM screening_jobs WHERE id = :id`, { id: job.id });
+      if (!updatedJobs[0]) return res.status(409).json({ error: 'paper_unavailable' });
       await finalizeScreening(updatedJobs[0], paper);
       const after = await query(`SELECT * FROM screening_jobs WHERE id = :id`, { id: job.id });
       res.json({ ok: true, job: after[0] });
@@ -1210,6 +1242,10 @@ async function createApp(options = {}) {
       const rows = await query(`SELECT * FROM rechecks WHERE id = :id`, { id: req.params.id });
       const recheck = rows[0];
       if (!recheck) return res.status(404).json({ error: 'not_found' });
+      const recheckPapers = await query(`SELECT id, status, deleted_at FROM papers WHERE id = :id`, { id: recheck.paper_id });
+      if (!recheckPapers[0] || recheckPapers[0].deleted_at || recheckPapers[0].status !== 'published') {
+        return res.status(409).json({ error: 'paper_unavailable' });
+      }
       await query(`UPDATE rechecks SET completed_at = :now, outcome_json = :outcome, notified_at = :now WHERE id = :id`, {
         now: nowSql(),
         outcome: JSON.stringify(req.body || {}),

@@ -42,10 +42,9 @@ Do not deploy, publish, or merge until Pal asks.
 Checked on 27 December 2026.
 
 - The domain is registered at Rackhost. The nameservers at Rackhost were changed to Cloudflare (`salvador.ns.cloudflare.com` and `uma.ns.cloudflare.com`).
-- Public DNS lookups at the time of this update still returned the earlier Rackhost nameservers and the earlier address `91.227.139.235`. DNS propagation is therefore not complete yet.
-- The Cloudflare zone is still pending. In that zone, the apex and `www` records point to the GoDaddy hosting address `92.205.102.251` and are DNS-only.
-- `repozitorium.hu` has been added as an addon domain on the GoDaddy cPanel hosting, with its own document root, `public_html/repozitorium.hu`. That directory currently serves a default "Coming Soon" page and does not serve files from the other sites on the account.
-- Public HTTPS still reaches the earlier parking page. On the hosting server, the certificate currently installed for `repozitorium.hu` is self-signed. Automatic certificate issuance did not succeed while the domain still resolved to the earlier address. HTTPS for the new site is therefore still pending.
+- HTTPS now works on `repozitorium.hu` and `www.repozitorium.hu`.
+- `repozitorium.hu` is an addon domain on the GoDaddy cPanel hosting, with document root `public_html/repozitorium.hu`.
+- The Google OAuth app is in production, and Drive authorization has been renewed. Secrets stay out of this repository.
 - Papers are stored privately on Google Drive at the start, in folders for new submissions, submissions awaiting the author's confirmation, published papers, and withdrawn papers.
 - The privacy notice and submission consent are not published. They are drafts awaiting review and data-protection approval.
 

@@ -14,8 +14,8 @@ PHP was not chosen because the screening API, consent records, and Drive access 
 
 Use encrypted connections for every hop:
 
-- Visitors reach the site only over **HTTPS**. After Cloudflare DNS and a valid origin certificate are in place, set `FORCE_HTTPS=1`.
-- Cloudflare should use Full (strict) TLS to the origin once a valid certificate is installed. The current origin certificate is still self-signed, so HTTPS for the new site is not ready.
+- Visitors reach the site only over **HTTPS**. HTTPS now works on `repozitorium.hu` and `www.repozitorium.hu`. Set `FORCE_HTTPS=1` when the Node app is deployed.
+- Cloudflare should use Full (strict) TLS to the origin.
 - MariaDB connections that leave the local machine must use TLS (`DB_SSL=1`). On the same cPanel account, a local socket or localhost connection stays on the server.
 - Google Drive API calls use HTTPS.
 - Screening and operator API calls must use HTTPS and bearer tokens.
@@ -28,7 +28,7 @@ Use encrypted connections for every hop:
 1. Create a MariaDB database and user in cPanel. Import is done by the app migration (`npm run migrate`).
 2. In Setup Node.js App, choose Node.js 24, application root outside or inside the document root as cPanel requires, startup file `app.js`, and application URL `repozitorium.hu`.
 3. Set environment variables from `.env.example`. Generate new values for `SESSION_SECRET`, `SCREENING_API_TOKEN`, and `OPERATOR_API_TOKEN`.
-4. Set `PREVIEW_MODE=0`, `MAIL_TRANSPORT=graph`, `STORAGE_DRIVER=drive`, and `FORCE_HTTPS=1` only after HTTPS works.
+4. Set `PREVIEW_MODE=0`, `MAIL_TRANSPORT=graph`, `STORAGE_DRIVER=drive`, and `FORCE_HTTPS=1`. HTTPS already works on `repozitorium.hu` and `www.repozitorium.hu`.
 5. Place the approved privacy notice and consent texts on the server, and point `PRIVACY_NOTICE_*_PATH` and `CONSENT_TEXT_*_PATH` at those files. Do not commit unapproved drafts to this public repository.
 6. Set the Microsoft Graph tenant ID, client ID, and client secret, and confirm Exchange Online RBAC for Applications is scoped to `repozitorium@jovogazdasag.eu` only. Do not grant tenant-wide Graph `Mail.Send`.
 7. Authorize Google Drive with Pal's personal account `szilagyipal@gmail.com` as described in `docs/GOOGLE_DRIVE_OAUTH.md`. Store the OAuth client secret and refresh token in the environment or in the gitignored token file, not in git.
