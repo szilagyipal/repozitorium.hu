@@ -18,6 +18,49 @@
 - When an author deletes their account, all of their unpublished submissions are deleted.
 - After publication, the paper is rechecked every three months for retractions, corrections, and later plagiarism of the paper, and the author is notified.
 
+## Implemented worker
+
+The repository includes a screening worker in `screening/worker.py`. It uses the website screening API. The website remains the authority for disagreement, median combination, third-model requests, and referral to the project owner.
+
+### Models and providers
+
+The worker asks at least two distinct models. The current defaults are:
+
+- First model: Google Gemini, `gemini:gemini-3.5-flash-lite`
+- Second model: NVIDIA, `nvidia:nvidia/nemotron-3.5-lightning-30b-a3b`
+- Third model, used after a substantial disagreement: `nvidia:qwen/qwen4-35b-a3b`, with `gemini:gemini-3.6-flash` as a fallback
+
+These defaults can be changed with `SCREENING_MODEL_1`, `SCREENING_MODEL_2`, and `SCREENING_MODEL_3`. A model already used for the same paper is not reused. Model calls go directly to the Gemini and NVIDIA APIs.
+
+Scholarly metadata comes from OpenAlex, with Crossref as a fallback. Open-access full text may come from an OpenAlex open-access PDF or from CORE. Copies Pal has legitimate access to may be placed in a local folder that is not published.
+
+### Screening process
+
+1. The worker lists queued jobs and downloads each private PDF through the screening API.
+2. It extracts text with `pdftotext` and collects references from the PDF or from the references supplied by the author, using the longer list.
+3. It resolves each reference by DOI, arXiv ID, or title search, and records existence, match warnings, retractions, and corrections.
+4. It obtains a permitted copy when one is available. A cited work without a permitted copy is marked unchecked, not invalid.
+5. It sends the paper text and the evidence to the first two models and submits each model's scores and findings.
+6. If the website marks the job `awaiting_third_model`, the worker asks a third model and submits that result.
+7. Results stay private until the author reviews them and confirms publication.
+
+The worker stores only metadata about cited works in the submitted findings. It does not store or submit source full texts.
+
+### Quarterly rechecks
+
+Every three months after publication, the worker can process due rechecks:
+
+1. Download the published PDF.
+2. Check the paper and its cited works in OpenAlex and Crossref for retractions and corrections.
+3. Search OpenAlex for later works with a near-identical title.
+4. Post the outcome. The website schedules the next recheck and notifies the author.
+
+### Known limitations
+
+- There is no OCR for scanned PDFs. A PDF with no extractable text is not screened.
+- Later-plagiarism checks only find later works with a near-identical title. They do not compare full texts, and any candidate needs human review.
+- Only one worker should run at a time.
+
 ## Proposed procedure
 
 This procedure is a proposal for review. Steps that restate a decided rule are marked as decided.

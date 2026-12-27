@@ -4,7 +4,18 @@ These items are not decided. The working version leaves them configurable or mar
 
 ## Screening
 
-- Which AI models and providers will be used, and whether processing on Pal's computers involves any other provider.
+The current worker defaults are documented in `METHODS.md`: Gemini and NVIDIA models, with OpenAlex, Crossref, and CORE for scholarly metadata and open-access full text.
+
+Known limitations of that worker:
+
+- There is no OCR for scanned PDFs.
+- Later-plagiarism checks only find later works with a near-identical title.
+- Only one worker should run at a time.
+
+Still open:
+
+- Whether processing on Pal's computers involves any provider other than the worker's current Gemini, NVIDIA, OpenAlex, Crossref, and CORE services.
+- Whether the worker's current model defaults should stay fixed as available models change.
 
 ## Privacy and consent
 

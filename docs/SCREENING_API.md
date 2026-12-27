@@ -2,6 +2,8 @@
 
 Pal's assistant organizes screening. It may use other models directly, through other applications, or on Pal's computers, including the Mac mini. Those tools talk to this API over HTTPS with a bearer token.
 
+The repository includes a screening worker, `screening/worker.py`, that uses this API. Its current model defaults, screening steps, quarterly rechecks, and known limitations are documented in `METHODS.md` and `screening/README.md`.
+
 Set `SCREENING_API_TOKEN` on the server. Never commit the token.
 
 Base URL in production: `https://repozitorium.hu`
@@ -61,7 +63,9 @@ Rules enforced by the app:
 - If they still disagree, the paper is referred to Pal.
 - Results stay private until the author confirms publication.
 
-`model_channel` may be `direct`, `application`, or `local-computer`.
+`model_channel` may be `direct`, `application`, or `local-computer`. The included worker submits `direct`.
+
+The worker's default models are Gemini `gemini-3.5-flash-lite`, NVIDIA `nvidia/nemotron-3.5-lightning-30b-a3b`, and, when a third model is required, NVIDIA `qwen/qwen4-35b-a3b` or Gemini `gemini-3.6-flash`.
 
 ## Rechecks
 
@@ -71,7 +75,9 @@ Lists published papers whose three-month recheck is due.
 
 `POST /api/screening/rechecks/:id`
 
-Stores the outcome, schedules the next recheck, and notifies the author.
+Stores the outcome, schedules the next recheck in three months, and notifies the author.
+
+The worker's recheck looks for retractions and corrections of the paper and its cited works, and for later OpenAlex works with a near-identical title. It does not perform full-text plagiarism detection.
 
 ## Owner review
 

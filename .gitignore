@@ -9,3 +9,7 @@ uploads/
 public/js/agentation.js
 coverage/
 .DS_Store
+screening/runs/
+screening/legitimate-sources/
+__pycache__/
+*.pyc

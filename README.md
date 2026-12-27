@@ -13,6 +13,7 @@ The website will be available in Hungarian and English and will accept papers fr
 - Website application — first working version for local preview. It is not launched.
 - [Deployment notes](docs/DEPLOYMENT.md) — stack choice and encrypted-connection requirements. Nothing has been deployed.
 - [Screening API](docs/SCREENING_API.md) — secure integration for Pal's assistant.
+- [Screening worker](screening/README.md) — the worker that screens queued papers and runs quarterly rechecks.
 - [Open questions](docs/OPEN_QUESTIONS.md) — undecided items left configurable.
 - [Google Drive OAuth](docs/GOOGLE_DRIVE_OAUTH.md) — how the website uploads with Pal's authorized personal account, using the app-created folders under `A REPOZITORIUM`.
 - [Microsoft Graph mail](docs/MICROSOFT_GRAPH_MAIL.md) — production mail over HTTPS, restricted to `repozitorium@jovogazdasag.eu`.
