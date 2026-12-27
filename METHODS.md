@@ -1,6 +1,6 @@
 # Screening methods (DRAFT)
 
-> **DRAFT — not final.** Decided method choices are listed first. The procedure below them is a proposal and has not been decided.
+> **DRAFT — not final.** Decided method choices are listed first. The procedure below them is a proposal, except where it restates a decided rule.
 
 ## Decided method choices
 
@@ -9,21 +9,27 @@
 - Sources may be open-access copies or sources the project has legitimate access to. Restricted copies are not redistributed, including in the published results.
 - At least two AI models, chosen from the models available at the time, screen each paper.
 - The rating has four parts: citation accuracy, originality, methodology, and an overall score.
+- Citation accuracy, originality, and methodology are each scored from 1 to 10. The overall score is the average of those three scores.
+- If the AI models disagree substantially, a third model is asked. If they still disagree, the paper is referred to the project owner for review.
+- No numeric threshold for a substantial disagreement has been decided.
 - Results stay private until the author reviews them and confirms publication.
+- Unpublished submissions are kept until the author deletes them.
 - After publication, the paper is rechecked every three months for retractions, corrections, and later plagiarism of the paper, and the author is notified.
 
 ## Proposed procedure
 
-This procedure is a proposal for review.
+This procedure is a proposal for review. Steps that restate a decided rule are marked as decided.
 
 1. **Intake.** Record the submission, the author's consent, and the cited references. Keep the paper private.
 2. **Reference resolution.** Identify each cited work and note whether a copy is available as open access or through legitimate access. Record cited works that cannot be accessed, and do not treat an unavailable source as a failed citation without saying so.
 3. **Citation check.** Compare each citation with the cited work: whether the cited work exists, whether it supports the statement it is cited for, and whether later retractions or corrections affect it.
 4. **Originality and methodology.** Assess originality against the cited literature that could be accessed, and assess whether the paper's methodology is described and applied consistently. These checks are limited by the sources that could be accessed.
-5. **Two-model review.** Run the screening with at least two AI models and keep each model's findings. How to combine differing findings is an open question.
-6. **Private report.** Give the author the four scores and the findings, including citations that could not be checked and why.
-7. **Author confirmation.** Publish the paper and the results only if the author confirms. If the author does not confirm, the paper and results stay unpublished.
-8. **Periodic recheck.** Every three months after publication, recheck for retractions, corrections, and later plagiarism of the paper, and notify the author.
+5. **Two-model review.** Run the screening with at least two AI models and keep each model's findings.
+6. **Disagreement.** Decided: if the models disagree substantially, ask a third model, and refer the paper to the project owner if they still disagree. What counts as substantial is not decided.
+7. **Scores.** Decided: give citation accuracy, originality, and methodology each a score from 1 to 10, and set the overall score to their average. How several models' scores are combined into those three scores is not decided.
+8. **Private report.** Give the author the four scores and the findings, including citations that could not be checked and why.
+9. **Author confirmation.** Publish the paper and the results only if the author confirms. If the author does not confirm, the paper and results stay unpublished.
+10. **Periodic recheck.** Every three months after publication, recheck for retractions, corrections, and later plagiarism of the paper, and notify the author.
 
 ## Limits to state with every result
 

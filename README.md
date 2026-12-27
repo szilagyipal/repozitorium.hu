@@ -1,6 +1,6 @@
 # repozitorium.hu
 
-> **DRAFT.** The rules and methods in this repository are a draft for review. They are not final, and the website is not live yet.
+> **DRAFT.** The rules and methods in this repository are a draft for review. They are not final, and the website is not open for submissions yet.
 
 This public repository is the main hub for [repozitorium.hu](https://repozitorium.hu), an academic repository where researchers can upload papers for an AI audit and rating.
 
@@ -9,8 +9,20 @@ The website will be available in Hungarian and English and will accept papers fr
 ## Contents
 
 - [Project rules (draft)](RULES.md) — decided rules, separated from proposed details that still need a decision.
-- [Screening methods (draft)](METHODS.md) — how papers are proposed to be screened, rated, and rechecked.
+- [Screening methods (draft)](METHODS.md) — how papers are screened, rated, and rechecked.
 
-## Status
+## Setup status
 
-Draft, 27 December 2026. Items listed as **proposed** or **open** are not decided.
+Checked on 27 December 2026.
+
+- The domain is registered at Rackhost. The nameservers at Rackhost were changed to Cloudflare (`salvador.ns.cloudflare.com` and `uma.ns.cloudflare.com`).
+- Public DNS lookups at the time of this update still returned the earlier Rackhost nameservers and the earlier address `91.227.139.235`. DNS propagation is therefore not complete yet.
+- The Cloudflare zone is still pending. In that zone, the apex and `www` records point to the GoDaddy hosting address `92.205.102.251` and are DNS-only.
+- `repozitorium.hu` has been added as an addon domain on the GoDaddy cPanel hosting, with its own document root, `public_html/repozitorium.hu`. That directory currently serves a default "Coming Soon" page and does not serve files from the other sites on the account.
+- Public HTTPS still reaches the earlier parking page. On the hosting server, the certificate currently installed for `repozitorium.hu` is self-signed. Automatic certificate issuance did not succeed while the domain still resolved to the earlier address. HTTPS for the new site is therefore still pending.
+- Papers are stored privately on Google Drive at the start, in folders for new submissions, submissions awaiting the author's confirmation, published papers, and withdrawn papers.
+- The privacy notice and submission consent are not published. They are drafts awaiting review and data-protection approval.
+
+## Status of the rules
+
+Draft, updated 27 December 2026. Items listed as **proposed** or **open** are not decided.

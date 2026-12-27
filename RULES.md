@@ -32,19 +32,28 @@ This repository is the main hub for the website. The rules and methods of the pr
 - All published papers use the Creative Commons Attribution licence (CC BY 4.0).
 - The site displays a DOI only when the paper already has one. It does not register new DOIs.
 
-### Screening
+### Screening and scores
 
 - Screening checks all citations in a paper for validity and academic integrity.
 - Screening is done against the papers that the submitted paper cites, where those papers are available under any licence.
 - Copies used for screening are open-access copies, plus sources the project has legitimate access to. Restricted copies are not redistributed.
 - Each paper is screened by at least two AI models, chosen from the models available.
 - The AI rating is presented as separate scores for citation accuracy, originality, and methodology, plus an overall score.
+- Citation accuracy, originality, and methodology are each scored from 1 to 10.
+- The overall score is the average of those three scores.
+- If the AI models disagree substantially, a third model is asked. If they still disagree, the paper is referred to the project owner for review.
+- No numeric threshold for what counts as a substantial disagreement has been decided.
 
 ### After publication
 
 - Published papers are rechecked every three months for retractions, corrections, and later plagiarism of the paper.
 - The author is notified of the outcome of these rechecks.
 - If an author withdraws a published paper, the paper and its results are removed, and a notice that the paper was withdrawn remains.
+
+### Retention and account deletion
+
+- Unpublished submissions are kept until the author deletes them.
+- When an author deletes their account, they choose whether to keep or withdraw their published papers.
 
 ### Accounts, notifications, and public profiles
 
@@ -58,12 +67,13 @@ This repository is the main hub for the website. The rules and methods of the pr
 - The data controller is DENTAL-PANNONIA Zrt.
 - Authors must acknowledge the privacy notice and give consent before submitting.
 - The website is to comply with the relevant EU regulations.
+- The privacy notice and the submission consent are still drafts for review. They are not published, and they are not approved yet.
 
 ### Infrastructure
 
 - The domain repozitorium.hu is registered at Rackhost.
-- The website is to be hosted on GoDaddy Web Hosting (cPanel).
-- Cloudflare is to be the DNS provider.
+- The website is hosted on GoDaddy Web Hosting (cPanel). `repozitorium.hu` is an addon domain there, with document root `public_html/repozitorium.hu`.
+- Cloudflare is the DNS provider. The nameservers at Rackhost were changed to Cloudflare. At the time of this update, public DNS lookups still showed the earlier nameservers, so propagation and HTTPS for the new site may still be pending.
 - Papers are hosted on Google Drive at the start. The Drive storage stays private; the website is what makes a published paper downloadable.
 - This GitHub repository, containing the rules and methods, is public.
 
@@ -72,15 +82,16 @@ This repository is the main hub for the website. The rules and methods of the pr
 These are proposals only. They are not decided.
 
 - **Download and citation.** A published paper page would offer a download, a citation option, and a suggested reference, including export formats such as EndNote and RIS, and the DOI when one exists. The presentation would follow the example of SSRN.
-- **Drive organisation.** Papers would be kept in private folders for new submissions, papers awaiting the author's confirmation, published papers, and withdrawn papers, with a separate folder for each paper and its versions once papers exist.
+- **Drive organisation.** Papers are kept in private folders for new submissions, papers awaiting the author's confirmation, published papers, and withdrawn papers. A separate folder for each paper and its versions would be created once papers exist.
 - **Screening operation.** Submissions would be organised by the Academic Repository service, which may use other AI models directly, through other applications, or on the project owner's computers.
-- **Score presentation.** The four scores would be shown together, with a short explanation of what each score means. The numeric scale is not decided.
+- **Score presentation.** The four scores would be shown together, with a short explanation of what each score means.
 - **Withdrawal notice.** The public notice would state that the paper was withdrawn, without keeping the paper file or the screening results available.
 
 ## 4. Open questions
 
-- The numeric scale and the wording used for the four scores.
-- How disagreements between the AI models used on the same paper are resolved.
-- How long unpublished submissions and account data are kept.
-- The exact text of the privacy notice and of the submission consent.
-- When the domain's nameservers should be switched to Cloudflare, after the GoDaddy hosting address is known.
+- What counts as a substantial disagreement between AI models. No numeric threshold has been decided.
+- How the scores of several models are combined into the 1 to 10 scores shown to the author.
+- Whether an unpublished submission is deleted when the author deletes the account, given that unpublished submissions are otherwise kept until the author deletes them.
+- How long account data is kept after the account is deleted, apart from the author's choice about published papers.
+- The exact text of the privacy notice and of the submission consent, which still need review and data-protection approval.
+- Whether permission for AI providers to train on uploaded papers should be a separate, optional consent.
