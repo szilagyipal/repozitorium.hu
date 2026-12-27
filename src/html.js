@@ -2,7 +2,7 @@
 
 const { t } = require('./i18n');
 const { escapeHtml } = require('./legal');
-const { authorList } = require('./citations');
+const { authorList, formatDate } = require('./citations');
 
 function statusLabel(locale, status) {
   const map = {
@@ -28,6 +28,9 @@ function layout({ locale, title, user, config, csrf, body, flash }) {
        <form class="inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="${escapeHtml(csrf || '')}"><button type="submit">${escapeHtml(t(locale, 'navLogout'))}</button></form>`
     : `<a href="/login">${escapeHtml(t(locale, 'navLogin'))}</a>
        <a href="/register">${escapeHtml(t(locale, 'navRegister'))}</a>`;
+  const agentation = config.previewMode
+    ? `<div id="agentation-root"></div><script src="/js/agentation.js" defer></script>`
+    : '';
 
   return `<!DOCTYPE html>
 <html lang="${locale}">
@@ -38,22 +41,23 @@ function layout({ locale, title, user, config, csrf, body, flash }) {
   <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
+  <a class="skip-link" href="#content">${escapeHtml(t(locale, 'skipToContent'))}</a>
   ${preview}
   <header class="site-header">
     <div class="wrap header-row">
       <a class="wordmark" href="/">${escapeHtml(t(locale, 'siteName'))}</a>
-      <nav class="nav" aria-label="${escapeHtml(t(locale, 'siteName'))}">
-        <a href="/">${escapeHtml(t(locale, 'navHome'))}</a>
+      <button class="menu-button" type="button" aria-expanded="false" aria-controls="site-nav">${escapeHtml(t(locale, 'menu'))}</button>
+      <nav class="nav" id="site-nav" aria-label="${escapeHtml(t(locale, 'primaryNav'))}">
         <a href="/papers">${escapeHtml(t(locale, 'navPapers'))}</a>
         <a href="/submit">${escapeHtml(t(locale, 'navSubmit'))}</a>
         <a href="/privacy">${escapeHtml(t(locale, 'navPrivacy'))}</a>
         ${accountLinks}
-        <a href="/lang/hu" lang="hu">${escapeHtml(t(locale, 'langHu'))}</a>
-        <a href="/lang/en" lang="en">${escapeHtml(t(locale, 'langEn'))}</a>
+        <a href="/lang/hu" lang="hu" hreflang="hu">${escapeHtml(t(locale, 'langHu'))}</a>
+        <a href="/lang/en" lang="en" hreflang="en">${escapeHtml(t(locale, 'langEn'))}</a>
       </nav>
     </div>
   </header>
-  <main class="wrap">
+  <main class="wrap" id="content" tabindex="-1">
     ${flashHtml}
     ${body}
   </main>
@@ -63,32 +67,43 @@ function layout({ locale, title, user, config, csrf, body, flash }) {
       <p>${escapeHtml(t(locale, 'controller'))}: ${escapeHtml(config.controllerName)} ${escapeHtml(t(locale, 'privacyContact'))}: <a href="mailto:${escapeHtml(config.privacyContact)}">${escapeHtml(config.privacyContact)}</a></p>
     </div>
   </footer>
+  <script src="/js/app.js" defer></script>
+  ${agentation}
 </body>
 </html>`;
 }
 
-function paperCard(locale, paper) {
-  const example = paper.is_example ? `<span class="badge">${escapeHtml(t(locale, 'exampleBadge'))}</span>` : '';
-  return `<article class="card">
-    <h3><a href="/papers/${escapeHtml(paper.public_id)}">${escapeHtml(paper.title)}</a> ${example}</h3>
-    <p class="meta">${escapeHtml(authorList(paper).join(', '))}</p>
-    <p>${escapeHtml(paper.abstract).slice(0, 280)}${paper.abstract.length > 280 ? '…' : ''}</p>
-  </article>`;
+function paperRow(locale, paper, heading = 'h2') {
+  const example = paper.is_example ? ` · ${escapeHtml(t(locale, 'exampleBadge'))}` : '';
+  const date = paper.published_at ? ` · ${escapeHtml(formatDate(paper.published_at))}` : '';
+  const field = paper.academic_field ? ` · ${escapeHtml(paper.academic_field)}` : '';
+  const abstract = paper.abstract
+    ? `<p>${escapeHtml(paper.abstract).slice(0, 240)}${paper.abstract.length > 240 ? '…' : ''}</p>`
+    : '';
+  return `<li class="paper-row">
+    <${heading}><a href="/papers/${escapeHtml(paper.public_id)}">${escapeHtml(paper.title)}</a></${heading}>
+    <p class="meta">${escapeHtml(authorList(paper).join(', '))}${field}${date}${example}</p>
+    ${abstract}
+  </li>`;
+}
+
+function paperList(locale, papers, heading = 'h2') {
+  if (!papers.length) return `<p>${escapeHtml(t(locale, 'noPapers'))}</p>`;
+  return `<ul class="paper-list">${papers.map((paper) => paperRow(locale, paper, heading)).join('')}</ul>`;
 }
 
 function scoreTable(locale, result) {
   if (!result) return `<p>${escapeHtml(t(locale, 'screeningPending'))}</p>`;
   return `<table class="scores">
+    <caption class="visually-hidden">${escapeHtml(t(locale, 'scoresTitle'))}</caption>
     <tbody>
-      <tr><th>${escapeHtml(t(locale, 'scoreCitation'))}</th><td>${escapeHtml(result.citation_accuracy)}</td></tr>
-      <tr><th>${escapeHtml(t(locale, 'scoreOriginality'))}</th><td>${escapeHtml(result.originality)}</td></tr>
-      <tr><th>${escapeHtml(t(locale, 'scoreMethodology'))}</th><td>${escapeHtml(result.methodology)}</td></tr>
-      <tr><th>${escapeHtml(t(locale, 'scoreOverall'))}</th><td>${escapeHtml(result.overall)}</td></tr>
+      <tr><th scope="row">${escapeHtml(t(locale, 'scoreCitation'))}</th><td>${escapeHtml(result.citation_accuracy)}</td></tr>
+      <tr><th scope="row">${escapeHtml(t(locale, 'scoreOriginality'))}</th><td>${escapeHtml(result.originality)}</td></tr>
+      <tr><th scope="row">${escapeHtml(t(locale, 'scoreMethodology'))}</th><td>${escapeHtml(result.methodology)}</td></tr>
+      <tr><th scope="row">${escapeHtml(t(locale, 'scoreOverall'))}</th><td>${escapeHtml(result.overall)}</td></tr>
     </tbody>
   </table>
-  <p>${escapeHtml(t(locale, 'scoreExplain'))}</p>
-  <p>${escapeHtml(t(locale, 'aiDisclaimer'))}</p>
-  <p>${escapeHtml(t(locale, 'uncheckedNote'))}</p>`;
+  <p class="meta">${escapeHtml(t(locale, 'scoreNote'))}</p>`;
 }
 
-module.exports = { layout, paperCard, scoreTable, statusLabel, escapeHtml };
+module.exports = { layout, paperRow, paperList, scoreTable, statusLabel, escapeHtml };

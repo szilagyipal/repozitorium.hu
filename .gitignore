@@ -6,5 +6,6 @@ storage/
 uploads/
 *.log
 .preview/
+public/js/agentation.js
 coverage/
 .DS_Store

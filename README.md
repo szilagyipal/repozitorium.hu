@@ -14,6 +14,7 @@ The website will be available in Hungarian and English and will accept papers fr
 - [Deployment notes](docs/DEPLOYMENT.md) — stack choice and encrypted-connection requirements. Nothing has been deployed.
 - [Screening API](docs/SCREENING_API.md) — secure integration for Pal's assistant.
 - [Open questions](docs/OPEN_QUESTIONS.md) — undecided items left configurable.
+- [Design system](DESIGN.md) — the repository’s visual rules.
 
 ## Local preview
 

@@ -28,7 +28,7 @@ const {
   modelsDisagree,
   mergeFindings,
 } = require('./screening');
-const { layout, paperCard, scoreTable, statusLabel } = require('./html');
+const { layout, paperList, scoreTable, statusLabel } = require('./html');
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -306,29 +306,18 @@ async function createApp(options = {}) {
             `SELECT * FROM papers WHERE status = 'published' AND deleted_at IS NULL ORDER BY published_at DESC LIMIT 12`
           );
       const body = `
-        <section class="hero">
-          <h1>${escapeHtml(t(req.locale, 'heroTitle'))}</h1>
-          <p class="lead">${escapeHtml(t(req.locale, 'heroLead'))}</p>
-          <form class="stack" method="get" action="/papers">
-            <label>${escapeHtml(t(req.locale, 'searchLabel'))}
-              <input type="search" name="q" value="${escapeHtml(q)}" placeholder="${escapeHtml(t(req.locale, 'searchPlaceholder'))}">
-            </label>
-            <div class="actions">
-              <button class="primary" type="submit">${escapeHtml(t(req.locale, 'searchSubmit'))}</button>
-              <a class="button secondary" href="/submit">${escapeHtml(t(req.locale, 'submitPaper'))}</a>
+        <h1 id="page-title">${escapeHtml(q ? t(req.locale, 'homeSearchResults') : t(req.locale, 'homeTitle'))}</h1>
+        <search class="search-bar">
+          <form method="get" action="/papers">
+            <div class="field">
+              <label for="q">${escapeHtml(t(req.locale, 'searchLabel'))}</label>
+              <input id="q" type="search" name="q" value="${escapeHtml(q)}" placeholder="${escapeHtml(t(req.locale, 'searchPlaceholder'))}">
             </div>
+            <button class="primary" type="submit">${escapeHtml(t(req.locale, 'searchSubmit'))}</button>
           </form>
-        </section>
-        <h2>${escapeHtml(q ? t(req.locale, 'homeSearchResults') : t(req.locale, 'latestPapers'))}</h2>
-        <div class="grid">${papers.length ? papers.map((paper) => paperCard(req.locale, paper)).join('') : `<p>${escapeHtml(t(req.locale, 'noPapers'))}</p>`}</div>
-        <h2>${escapeHtml(t(req.locale, 'howTitle'))}</h2>
-        <ol>
-          <li>${escapeHtml(t(req.locale, 'how1'))}</li>
-          <li>${escapeHtml(t(req.locale, 'how2'))}</li>
-          <li>${escapeHtml(t(req.locale, 'how3'))}</li>
-          <li>${escapeHtml(t(req.locale, 'how4'))}</li>
-        </ol>`;
-      page(req, res, t(req.locale, 'navHome'), body);
+        </search>
+        ${paperList(req.locale, papers, 'h2')}`;
+      page(req, res, t(req.locale, 'homeTitle'), body);
     } catch (err) {
       next(err);
     }
@@ -347,13 +336,16 @@ async function createApp(options = {}) {
         : await query(`SELECT * FROM papers WHERE status = 'published' AND deleted_at IS NULL ORDER BY published_at DESC`);
       const body = `
         <h1>${escapeHtml(t(req.locale, 'navPapers'))}</h1>
-        <form class="stack" method="get" action="/papers">
-          <label>${escapeHtml(t(req.locale, 'searchLabel'))}
-            <input type="search" name="q" value="${escapeHtml(q)}">
-          </label>
-          <button class="primary" type="submit">${escapeHtml(t(req.locale, 'searchSubmit'))}</button>
-        </form>
-        <div class="grid">${papers.length ? papers.map((paper) => paperCard(req.locale, paper)).join('') : `<p>${escapeHtml(t(req.locale, 'noPapers'))}</p>`}</div>`;
+        <search class="search-bar">
+          <form method="get" action="/papers">
+            <div class="field">
+              <label for="q">${escapeHtml(t(req.locale, 'searchLabel'))}</label>
+              <input id="q" type="search" name="q" value="${escapeHtml(q)}">
+            </div>
+            <button class="primary" type="submit">${escapeHtml(t(req.locale, 'searchSubmit'))}</button>
+          </form>
+        </search>
+        ${paperList(req.locale, papers, 'h2')}`;
       page(req, res, t(req.locale, 'navPapers'), body);
     } catch (err) {
       next(err);
@@ -372,36 +364,44 @@ async function createApp(options = {}) {
         }));
       }
       const result = await loadResult(paper.id);
-      const example = paper.is_example ? `<span class="badge">${escapeHtml(t(req.locale, 'exampleBadge'))}</span>` : '';
+      const example = paper.is_example ? `<p class="meta">${escapeHtml(t(req.locale, 'exampleBadge'))}</p>` : '';
       const doi = paper.doi
-        ? `<p><strong>${escapeHtml(t(req.locale, 'doiLabel'))}:</strong> <a href="https://doi.org/${escapeHtml(paper.doi.replace(/^https?:\/\/doi.org\//, ''))}">${escapeHtml(paper.doi)}</a></p>`
+        ? `<div><dt>${escapeHtml(t(req.locale, 'doiLabel'))}</dt><dd><a href="https://doi.org/${escapeHtml(paper.doi.replace(/^https?:\/\/doi.org\//, ''))}">${escapeHtml(paper.doi)}</a></dd></div>`
         : '';
       const body = `
-        <article class="panel">
-          <h1>${escapeHtml(paper.title)} ${example}</h1>
-          <p><strong>${escapeHtml(t(req.locale, 'authors'))}:</strong> ${escapeHtml(authorList(paper).join(', '))}</p>
-          <p><strong>${escapeHtml(t(req.locale, 'field'))}:</strong> ${escapeHtml(paper.academic_field)}</p>
-          <p><strong>${escapeHtml(t(req.locale, 'posted'))}:</strong> ${escapeHtml(formatDate(paper.published_at))}</p>
-          <p><strong>${escapeHtml(t(req.locale, 'licenseLabel'))}:</strong> CC BY 4.0</p>
-          ${doi}
-          <div class="actions">
-            <a class="button" href="/papers/${escapeHtml(paper.public_id)}/download">${escapeHtml(t(req.locale, 'download'))}</a>
-            <a class="button secondary" href="/papers/${escapeHtml(paper.public_id)}/file">${escapeHtml(t(req.locale, 'openPdf'))}</a>
+        <article class="paper-page">
+          <div class="paper-main">
+            <h1>${escapeHtml(paper.title)}</h1>
+            ${example}
+            <p class="meta">${escapeHtml(authorList(paper).join(', '))}</p>
+            <h2>${escapeHtml(t(req.locale, 'abstract'))}</h2>
+            <p>${escapeHtml(paper.abstract)}</p>
+            <p class="meta">${escapeHtml(t(req.locale, 'keywords'))}: ${escapeHtml(paper.keywords)}</p>
+            <h2>${escapeHtml(t(req.locale, 'scoresTitle'))}</h2>
+            ${scoreTable(req.locale, result)}
+            <h2>${escapeHtml(t(req.locale, 'references'))}</h2>
+            <p>${escapeHtml(paper.references_text)}</p>
           </div>
-          <h2>${escapeHtml(t(req.locale, 'abstract'))}</h2>
-          <p>${escapeHtml(paper.abstract)}</p>
-          <p><strong>${escapeHtml(t(req.locale, 'keywords'))}:</strong> ${escapeHtml(paper.keywords)}</p>
-          <h2>${escapeHtml(t(req.locale, 'scoresTitle'))}</h2>
-          ${scoreTable(req.locale, result)}
-          <h2>${escapeHtml(t(req.locale, 'suggestedCitation'))}</h2>
-          <p>${escapeHtml(suggestedCitation(config, paper))}</p>
-          <div class="actions">
-            <a class="button secondary" href="/papers/${escapeHtml(paper.public_id)}/cite/endnote">${escapeHtml(t(req.locale, 'citeEndnote'))}</a>
-            <a class="button secondary" href="/papers/${escapeHtml(paper.public_id)}/cite/bibtex">${escapeHtml(t(req.locale, 'citeBibtex'))}</a>
-            <a class="button secondary" href="/papers/${escapeHtml(paper.public_id)}/cite/ris">${escapeHtml(t(req.locale, 'citeRis'))}</a>
-          </div>
-          <h2>${escapeHtml(t(req.locale, 'references'))}</h2>
-          <p>${escapeHtml(paper.references_text)}</p>
+          <aside class="paper-side">
+            <div class="actions">
+              <a class="button" href="/papers/${escapeHtml(paper.public_id)}/download">${escapeHtml(t(req.locale, 'download'))}</a>
+              <a class="button secondary" href="/papers/${escapeHtml(paper.public_id)}/file">${escapeHtml(t(req.locale, 'openPdf'))}</a>
+            </div>
+            <h2>${escapeHtml(t(req.locale, 'suggestedCitation'))}</h2>
+            <p>${escapeHtml(suggestedCitation(config, paper))}</p>
+            <div class="actions">
+              <a class="button secondary" href="/papers/${escapeHtml(paper.public_id)}/cite/endnote">${escapeHtml(t(req.locale, 'citeEndnote'))}</a>
+              <a class="button secondary" href="/papers/${escapeHtml(paper.public_id)}/cite/bibtex">${escapeHtml(t(req.locale, 'citeBibtex'))}</a>
+              <a class="button secondary" href="/papers/${escapeHtml(paper.public_id)}/cite/ris">${escapeHtml(t(req.locale, 'citeRis'))}</a>
+            </div>
+            <dl class="meta-list">
+              <div><dt>${escapeHtml(t(req.locale, 'authors'))}</dt><dd>${escapeHtml(authorList(paper).join(', '))}</dd></div>
+              <div><dt>${escapeHtml(t(req.locale, 'field'))}</dt><dd>${escapeHtml(paper.academic_field)}</dd></div>
+              <div><dt>${escapeHtml(t(req.locale, 'posted'))}</dt><dd>${escapeHtml(formatDate(paper.published_at))}</dd></div>
+              <div><dt>${escapeHtml(t(req.locale, 'licenseLabel'))}</dt><dd>CC BY 4.0</dd></div>
+              ${doi}
+            </dl>
+          </aside>
         </article>`;
       page(req, res, paper.title, body);
     } catch (err) {
@@ -456,10 +456,10 @@ async function createApp(options = {}) {
       const rows = await query(`SELECT * FROM withdrawal_notices WHERE paper_public_id = :id`, { id: req.params.publicId });
       if (!rows[0]) return res.status(404).send(t(req.locale, 'notFound'));
       const body = `
-        <article class="notice">
+        <article>
           <h1>${escapeHtml(t(req.locale, 'withdrawnTitle'))}</h1>
           <p>${escapeHtml(rows[0].title)}</p>
-          <p>${escapeHtml(rows[0].author_names)}</p>
+          <p class="meta">${escapeHtml(rows[0].author_names)}</p>
           <p>${escapeHtml(t(req.locale, 'withdrawnNotice'))}</p>
         </article>`;
       page(req, res, t(req.locale, 'withdrawnTitle'), body);
@@ -491,15 +491,14 @@ async function createApp(options = {}) {
         ? `<p>MTMT: ${escapeHtml(author.mtmt_id)}${author.mtmt_url ? ` — <a href="${escapeHtml(author.mtmt_url)}">${escapeHtml(author.mtmt_url)}</a>` : ''}</p>`
         : '';
       const body = `
-        <article class="panel">
+        <article>
           <h1>${escapeHtml(author.display_name)}</h1>
-          <p>${escapeHtml(t(req.locale, 'publicProfile'))}</p>
-          <p>${escapeHtml(author.affiliation)}</p>
+          <p class="meta">${escapeHtml(author.affiliation)}</p>
           ${mtmt}
           ${orcid}
           ${emailLine}
         </article>
-        <div class="grid">${papers.map((paper) => paperCard(req.locale, paper)).join('')}</div>`;
+        ${paperList(req.locale, papers, 'h2')}`;
       page(req, res, author.display_name, body);
     } catch (err) {
       next(err);
@@ -509,9 +508,8 @@ async function createApp(options = {}) {
   app.get('/privacy', (req, res) => {
     const legal = readLegal(config, 'privacy', req.locale);
     const body = `
-      <article class="panel legal">
-        <p class="notice">${escapeHtml(t(req.locale, 'legalUnapproved'))}</p>
-        ${legal.missing ? `<p>${escapeHtml(t(req.locale, 'legalUnapproved'))}</p>` : renderMarkdown(legal.markdown)}
+      <article class="legal">
+        ${legal.missing ? `<h1>${escapeHtml(t(req.locale, 'privacyTitle'))}</h1><p>${escapeHtml(t(req.locale, 'legalUnapproved'))}</p>` : renderMarkdown(legal.markdown)}
       </article>`;
     page(req, res, t(req.locale, 'privacyTitle'), body);
   });
@@ -519,9 +517,8 @@ async function createApp(options = {}) {
   app.get('/consent', (req, res) => {
     const legal = readLegal(config, 'consent', req.locale);
     const body = `
-      <article class="panel legal">
-        <p class="notice">${escapeHtml(t(req.locale, 'legalUnapproved'))}</p>
-        ${legal.missing ? `<p>${escapeHtml(t(req.locale, 'legalUnapproved'))}</p>` : renderMarkdown(legal.markdown)}
+      <article class="legal">
+        ${legal.missing ? `<h1>${escapeHtml(t(req.locale, 'consentTitle'))}</h1><p>${escapeHtml(t(req.locale, 'legalUnapproved'))}</p>` : renderMarkdown(legal.markdown)}
       </article>`;
     page(req, res, t(req.locale, 'consentTitle'), body);
   });
@@ -530,10 +527,10 @@ async function createApp(options = {}) {
     const body = `
       <h1>${escapeHtml(t(req.locale, 'registerTitle'))}</h1>
       <form class="stack" method="post" action="/register">
-        <label>${escapeHtml(t(req.locale, 'displayName'))}<input name="display_name" required></label>
-        <label>${escapeHtml(t(req.locale, 'email'))}<input type="email" name="email" required></label>
-        <label>${escapeHtml(t(req.locale, 'password'))}<input type="password" name="password" minlength="10" required></label>
-        <p class="hint">${escapeHtml(t(req.locale, 'passwordHint'))}</p>
+        <div class="field"><label for="display_name">${escapeHtml(t(req.locale, 'displayName'))}</label><input id="display_name" name="display_name" autocomplete="name" required></div>
+        <div class="field"><label for="email">${escapeHtml(t(req.locale, 'email'))}</label><input id="email" type="email" name="email" autocomplete="email" required></div>
+        <div class="field"><label for="password">${escapeHtml(t(req.locale, 'password'))}</label><input id="password" type="password" name="password" minlength="10" autocomplete="new-password" required aria-describedby="password-hint"></div>
+        <p class="hint" id="password-hint">${escapeHtml(t(req.locale, 'passwordHint'))}</p>
         <button class="primary" type="submit">${escapeHtml(t(req.locale, 'createAccount'))}</button>
       </form>
       <p><a href="/login">${escapeHtml(t(req.locale, 'haveAccount'))}</a></p>`;
@@ -578,8 +575,8 @@ async function createApp(options = {}) {
       <h1>${escapeHtml(t(req.locale, 'loginTitle'))}</h1>
       <form class="stack" method="post" action="/login">
         <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">
-        <label>${escapeHtml(t(req.locale, 'email'))}<input type="email" name="email" required></label>
-        <label>${escapeHtml(t(req.locale, 'password'))}<input type="password" name="password" required></label>
+        <div class="field"><label for="email">${escapeHtml(t(req.locale, 'email'))}</label><input id="email" type="email" name="email" autocomplete="username" required></div>
+        <div class="field"><label for="password">${escapeHtml(t(req.locale, 'password'))}</label><input id="password" type="password" name="password" autocomplete="current-password" required></div>
         <button class="primary" type="submit">${escapeHtml(t(req.locale, 'navLogin'))}</button>
       </form>
       <p><a href="/register">${escapeHtml(t(req.locale, 'needAccount'))}</a></p>`;
@@ -648,14 +645,16 @@ async function createApp(options = {}) {
         `SELECT * FROM papers WHERE submitter_id = :id AND deleted_at IS NULL ORDER BY created_at DESC`,
         { id: req.user.id }
       );
-      const items = papers
-        .map(
-          (paper) => `<article class="card">
+      const items = papers.length
+        ? `<ul class="paper-list">${papers
+            .map(
+              (paper) => `<li class="paper-row">
             <h3><a href="/account/papers/${paper.id}">${escapeHtml(paper.title)}</a></h3>
-            <p>${escapeHtml(t(req.locale, 'status'))}: ${escapeHtml(statusLabel(req.locale, paper.status))}</p>
-          </article>`
-        )
-        .join('');
+            <p class="meta">${escapeHtml(statusLabel(req.locale, paper.status))}</p>
+          </li>`
+            )
+            .join('')}</ul>`
+        : `<p>${escapeHtml(t(req.locale, 'noPapers'))}</p>`;
       const verifyNote = req.user.email_verified_at ? '' : `<p class="flash">${escapeHtml(t(req.locale, 'needVerify'))}</p>`;
       const body = `
         <h1>${escapeHtml(t(req.locale, 'accountTitle'))}</h1>
@@ -667,7 +666,7 @@ async function createApp(options = {}) {
           <a class="button secondary" href="/account/delete">${escapeHtml(t(req.locale, 'accountDelete'))}</a>
         </div>
         <h2>${escapeHtml(t(req.locale, 'accountPapers'))}</h2>
-        <div class="grid">${items || `<p>${escapeHtml(t(req.locale, 'noPapers'))}</p>`}</div>`;
+        ${items}`;
       page(req, res, t(req.locale, 'accountTitle'), body);
     } catch (err) {
       next(err);
@@ -680,11 +679,11 @@ async function createApp(options = {}) {
       <h1>${escapeHtml(t(req.locale, 'profileTitle'))}</h1>
       <form class="stack" method="post" action="/account/profile">
         <input type="hidden" name="_csrf" value="${escapeHtml(req.session.csrf_token)}">
-        <label>${escapeHtml(t(req.locale, 'displayName'))}<input name="display_name" value="${escapeHtml(req.user.display_name)}" required></label>
-        <label>${escapeHtml(t(req.locale, 'mtmtId'))}<input name="mtmt_id" value="${escapeHtml(req.user.mtmt_id)}"></label>
-        <label>${escapeHtml(t(req.locale, 'mtmtUrl'))}<input name="mtmt_url" value="${escapeHtml(req.user.mtmt_url)}"></label>
-        <label>${escapeHtml(t(req.locale, 'orcid'))}<input name="orcid" value="${escapeHtml(req.user.orcid)}"></label>
-        <label>${escapeHtml(t(req.locale, 'affiliation'))}<input name="affiliation" value="${escapeHtml(req.user.affiliation)}"></label>
+        <div class="field"><label for="display_name">${escapeHtml(t(req.locale, 'displayName'))}</label><input id="display_name" name="display_name" value="${escapeHtml(req.user.display_name)}" required></div>
+        <div class="field"><label for="mtmt_id">${escapeHtml(t(req.locale, 'mtmtId'))}</label><input id="mtmt_id" name="mtmt_id" value="${escapeHtml(req.user.mtmt_id)}"></div>
+        <div class="field"><label for="mtmt_url">${escapeHtml(t(req.locale, 'mtmtUrl'))}</label><input id="mtmt_url" name="mtmt_url" value="${escapeHtml(req.user.mtmt_url)}"></div>
+        <div class="field"><label for="orcid">${escapeHtml(t(req.locale, 'orcid'))}</label><input id="orcid" name="orcid" value="${escapeHtml(req.user.orcid)}"></div>
+        <div class="field"><label for="affiliation">${escapeHtml(t(req.locale, 'affiliation'))}</label><input id="affiliation" name="affiliation" value="${escapeHtml(req.user.affiliation)}"></div>
         <label class="check"><input type="checkbox" name="show_email_public" value="1" ${req.user.show_email_public ? 'checked' : ''}> ${escapeHtml(t(req.locale, 'showEmail'))}</label>
         <button class="primary" type="submit">${escapeHtml(t(req.locale, 'saveProfile'))}</button>
       </form>`;
@@ -730,21 +729,30 @@ async function createApp(options = {}) {
       <p><a href="/privacy">${escapeHtml(t(req.locale, 'readPrivacy'))}</a> · <a href="/consent">${escapeHtml(t(req.locale, 'readConsent'))}</a></p>
       <form class="stack" method="post" action="/submit" enctype="multipart/form-data">
         <input type="hidden" name="_csrf" value="${escapeHtml(req.session.csrf_token)}">
-        <label>${escapeHtml(t(req.locale, 'paperTitle'))}<input name="title" required></label>
-        <label>${escapeHtml(t(req.locale, 'paperAbstract'))}<textarea name="abstract" required></textarea></label>
-        <label>${escapeHtml(t(req.locale, 'paperAuthors'))}<input name="authors" required></label>
-        <label>${escapeHtml(t(req.locale, 'paperKeywords'))}<input name="keywords"></label>
-        <label>${escapeHtml(t(req.locale, 'paperField'))}<input name="academic_field"></label>
-        <label>${escapeHtml(t(req.locale, 'paperLanguage'))}<input name="paper_language"></label>
-        <label>${escapeHtml(t(req.locale, 'paperDoi'))}<input name="doi"></label>
-        <label>${escapeHtml(t(req.locale, 'paperReferences'))}<textarea name="references_text"></textarea></label>
-        <label>${escapeHtml(t(req.locale, 'paperFile'))}<input type="file" name="paper" accept="application/pdf" required></label>
-        <label class="check"><input type="checkbox" name="ack_privacy" value="1" required> ${escapeHtml(t(req.locale, 'privacyAck'))}</label>
-        <label class="check"><input type="checkbox" name="consent_screening" value="1" required> ${escapeHtml(t(req.locale, 'consentScreening'))}</label>
-        <label class="check"><input type="checkbox" name="consent_publication" value="1" required> ${escapeHtml(t(req.locale, 'consentPublication'))}</label>
-        <label class="check"><input type="checkbox" name="consent_training" value="1" required> ${escapeHtml(t(req.locale, 'consentTraining'))}</label>
-        <label class="check"><input type="checkbox" name="coauthors_agreed" value="1" required> ${escapeHtml(t(req.locale, 'coauthorsAck'))}</label>
-        <p>${escapeHtml(t(req.locale, 'licenseNote'))}</p>
+        <fieldset>
+          <legend>${escapeHtml(t(req.locale, 'sectionDetails'))}</legend>
+          <div class="field"><label for="title">${escapeHtml(t(req.locale, 'paperTitle'))}</label><input id="title" name="title" required></div>
+          <div class="field"><label for="abstract">${escapeHtml(t(req.locale, 'paperAbstract'))}</label><textarea id="abstract" name="abstract" required></textarea></div>
+          <div class="field"><label for="authors">${escapeHtml(t(req.locale, 'paperAuthors'))}</label><input id="authors" name="authors" required></div>
+          <div class="field"><label for="keywords">${escapeHtml(t(req.locale, 'paperKeywords'))}</label><input id="keywords" name="keywords"></div>
+          <div class="field"><label for="academic_field">${escapeHtml(t(req.locale, 'paperField'))}</label><input id="academic_field" name="academic_field"></div>
+          <div class="field"><label for="paper_language">${escapeHtml(t(req.locale, 'paperLanguage'))}</label><input id="paper_language" name="paper_language"></div>
+          <div class="field"><label for="doi">${escapeHtml(t(req.locale, 'paperDoi'))}</label><input id="doi" name="doi"></div>
+          <div class="field"><label for="references_text">${escapeHtml(t(req.locale, 'paperReferences'))}</label><textarea id="references_text" name="references_text"></textarea></div>
+        </fieldset>
+        <fieldset>
+          <legend>${escapeHtml(t(req.locale, 'sectionFile'))}</legend>
+          <div class="field"><label for="paper">${escapeHtml(t(req.locale, 'paperFile'))}</label><input id="paper" type="file" name="paper" accept="application/pdf" required></div>
+        </fieldset>
+        <fieldset>
+          <legend>${escapeHtml(t(req.locale, 'sectionConsent'))}</legend>
+          <label class="check"><input type="checkbox" name="ack_privacy" value="1" required> ${escapeHtml(t(req.locale, 'privacyAck'))}</label>
+          <label class="check"><input type="checkbox" name="consent_screening" value="1" required> ${escapeHtml(t(req.locale, 'consentScreening'))}</label>
+          <label class="check"><input type="checkbox" name="consent_publication" value="1" required> ${escapeHtml(t(req.locale, 'consentPublication'))}</label>
+          <label class="check"><input type="checkbox" name="consent_training" value="1" required> ${escapeHtml(t(req.locale, 'consentTraining'))}</label>
+          <label class="check"><input type="checkbox" name="coauthors_agreed" value="1" required> ${escapeHtml(t(req.locale, 'coauthorsAck'))}</label>
+          <p>${escapeHtml(t(req.locale, 'licenseNote'))}</p>
+        </fieldset>
         <button class="primary" type="submit">${escapeHtml(t(req.locale, 'submitAction'))}</button>
       </form>`;
     page(req, res, t(req.locale, 'submitTitle'), body);
@@ -844,7 +852,7 @@ async function createApp(options = {}) {
         : [];
       const unpublished = !['published', 'withdrawn'].includes(paper.status);
       const body = `
-        <article class="panel">
+        <article>
           <h1>${escapeHtml(paper.title)}</h1>
           <p>${escapeHtml(t(req.locale, 'status'))}: ${escapeHtml(statusLabel(req.locale, paper.status))}</p>
           <h2>${escapeHtml(t(req.locale, 'reviewTitle'))}</h2>
@@ -1025,8 +1033,8 @@ async function createApp(options = {}) {
       const emails = await query(`SELECT * FROM preview_emails ORDER BY id DESC LIMIT 50`);
       const items = emails
         .map(
-          (email) => `<article class="card">
-            <h3>${escapeHtml(email.subject)}</h3>
+          (email) => `<article class="paper-row">
+            <h2>${escapeHtml(email.subject)}</h2>
             <p class="meta">${escapeHtml(email.to_email)} · ${escapeHtml(String(email.created_at))}</p>
             <pre>${escapeHtml(email.body_text)}</pre>
           </article>`
@@ -1035,7 +1043,7 @@ async function createApp(options = {}) {
       const body = `
         <h1>${escapeHtml(t(req.locale, 'mailboxTitle'))}</h1>
         <p>${escapeHtml(t(req.locale, 'mailboxLead', { from: config.mail.from }))}</p>
-        <div class="grid">${items || `<p>${escapeHtml(t(req.locale, 'noMail'))}</p>`}</div>`;
+        ${items || `<p>${escapeHtml(t(req.locale, 'noMail'))}</p>`}`;
       page(req, res, t(req.locale, 'mailboxTitle'), body);
     } catch (err) {
       next(err);

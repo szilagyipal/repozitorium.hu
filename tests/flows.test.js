@@ -3,6 +3,7 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { createApp } = require('../src/app');
+const { layout } = require('../src/html');
 const { closePool, query } = require('../src/db');
 const { minimalPdf } = require('../scripts/pdf');
 const { loadConfig } = require('../src/config');
@@ -62,10 +63,11 @@ describe('repozitorium main flows', () => {
     const hu = await request(null, '/');
     const huText = await hu.text();
     assert.equal(hu.status, 200);
-    assert.match(huText, /Holnap kutatása/);
+    assert.match(huText, /Közzétett tanulmányok/);
+    assert.match(huText, /agentation\.js/);
     const en = await request(null, '/?lang=en');
     const enText = await en.text();
-    assert.match(enText, /Tomorrow's research/);
+    assert.match(enText, /Published papers/);
   });
 
   it('registers, verifies email, submits with consent, screens, publishes, cites, withdraws, and deletes', async () => {
@@ -268,5 +270,28 @@ describe('repozitorium main flows', () => {
     assert.equal(second.job.status, 'awaiting_third_model');
     const third = await postModel('model-c', { citation_accuracy: 5, originality: 8, methodology: 6 });
     assert.equal(third.job.status, 'referred_to_owner');
+  });
+
+  it('includes Agentation only in preview mode', () => {
+    const previewHtml = layout({
+      locale: 'hu',
+      title: 'x',
+      user: null,
+      config: { previewMode: true, controllerName: 'DENTAL-PANNONIA Zrt.', privacyContact: 'repozitorium@jovogazdasag.eu' },
+      csrf: '',
+      body: '',
+      flash: '',
+    });
+    const productionHtml = layout({
+      locale: 'hu',
+      title: 'x',
+      user: null,
+      config: { previewMode: false, controllerName: 'DENTAL-PANNONIA Zrt.', privacyContact: 'repozitorium@jovogazdasag.eu' },
+      csrf: '',
+      body: '',
+      flash: '',
+    });
+    assert.match(previewHtml, /agentation\.js/);
+    assert.doesNotMatch(productionHtml, /agentation/);
   });
 });

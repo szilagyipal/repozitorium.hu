@@ -13,6 +13,13 @@ const seed = spawnSync(process.execPath, [path.join(__dirname, 'seed-preview.js'
 });
 if (seed.status !== 0) process.exit(seed.status || 1);
 
+const build = spawnSync('npx', ['esbuild', 'src/agentation-preview.jsx', '--bundle', '--outfile=public/js/agentation.js', '--format=iife'], {
+  stdio: 'inherit',
+  cwd: path.join(__dirname, '..'),
+  env: process.env,
+});
+if (build.status !== 0) process.exit(build.status || 1);
+
 const { createApp } = require('../src/app');
 
 createApp()
