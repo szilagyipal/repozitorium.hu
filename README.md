@@ -18,6 +18,7 @@ The website will be available in Hungarian and English and will accept papers fr
 - [Google Drive OAuth](docs/GOOGLE_DRIVE_OAUTH.md) — how the website uploads with Pal's authorized personal account, using the app-created folders under `A REPOZITORIUM`.
 - [Microsoft Graph mail](docs/MICROSOFT_GRAPH_MAIL.md) — production mail over HTTPS, restricted to `repozitorium@jovogazdasag.eu`.
 - [Design system](DESIGN.md) — the repository’s visual rules.
+- [Legal versions](docs/LEGAL_VERSIONS.md) — how privacy notice and consent versions are kept and matched to consent records.
 
 ## Local preview
 
@@ -33,7 +34,7 @@ Open `http://127.0.0.1:3000`. Hungarian is the default. Use the language switch 
 
 Example author login for preview only: `pelda.szerzo@example.invalid` / `preview-author-1`.
 
-Privacy notice and consent texts are placeholders. The unapproved drafts are not stored in this public repository. Pal must approve the final texts before launch.
+Pal approved the privacy terms. The approved privacy notice and consent texts are not stored in this public repository. The site loads them from server paths. See [legal versions](docs/LEGAL_VERSIONS.md).
 
 Do not deploy, publish, or merge until Pal asks.
 
@@ -46,7 +47,7 @@ Checked on 27 December 2026.
 - `repozitorium.hu` is an addon domain on the GoDaddy cPanel hosting, with document root `public_html/repozitorium.hu`.
 - The Google OAuth app is in production, and Drive authorization has been renewed. Secrets stay out of this repository.
 - Papers are stored privately on Google Drive at the start, in folders for new submissions, submissions awaiting the author's confirmation, published papers, and withdrawn papers.
-- The privacy notice and submission consent are not published. They are drafts awaiting review and data-protection approval.
+- Pal approved the privacy terms. The approved texts are kept off this public repository and loaded from the server.
 
 ## Status of the rules
 

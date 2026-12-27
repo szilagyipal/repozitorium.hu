@@ -60,6 +60,13 @@ async function migrate() {
   for (const statement of statements) {
     await getPool().query(statement);
   }
+  const columns = await getPool().query(
+    `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'consent_records' AND COLUMN_NAME = 'paper_closed_at'`
+  );
+  if (!columns[0].length) {
+    await getPool().query(`ALTER TABLE consent_records ADD COLUMN paper_closed_at DATETIME NULL`);
+  }
 }
 
 async function closePool() {

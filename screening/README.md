@@ -7,7 +7,7 @@ The worker talks to the website screening API. It does not publish papers, and i
 ## Files
 
 - `worker.py` — the worker. It uses the Python 3 standard library and `pdftotext`.
-- `runs/` — created at runtime for per-job and per-recheck records. These records keep metadata and model scores. They do not store source full texts or secrets. This directory is gitignored.
+- `runs/` — created at runtime for per-job and per-recheck records. These records keep metadata and model scores. They do not store source full texts or secrets. This directory is gitignored. The worker deletes its own run JSON files within 30 days after the screening or recheck. It does not delete `legitimate-sources/` or other files.
 - `legitimate-sources/` — optional local folder for copies Pal has legitimate access to. Name each file with the DOI, with `/` replaced by `_`, or with a slug of the title. Nothing in this folder is redistributed. This directory is gitignored.
 
 Do not commit API keys, screening tokens, downloaded papers, or source copies.

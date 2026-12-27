@@ -20,6 +20,7 @@ const {
 const { t, normalizeLocale } = require('./i18n');
 const { readLegal, renderMarkdown, escapeHtml } = require('./legal');
 const { createMailer } = require('./mail');
+const { runRetentionCleanup, startRetentionSchedule } = require('./retention');
 const { createStorage } = require('./storage');
 const { suggestedCitation, bibtex, ris, endnote, authorList, formatDate } = require('./citations');
 const {
@@ -64,6 +65,8 @@ async function createApp(options = {}) {
 
   createPool(config);
   await migrate();
+  await runRetentionCleanup();
+  startRetentionSchedule();
   const mailer = createMailer(config);
   const storage = createStorage(config);
   const app = express();
@@ -517,9 +520,11 @@ async function createApp(options = {}) {
 
   app.get('/privacy', (req, res) => {
     const legal = readLegal(config, 'privacy', req.locale);
+    const meta = `<p class="meta">${escapeHtml(t(req.locale, 'privacyVersion'))}: ${escapeHtml(config.legal.privacyNoticeVersion)} · ${escapeHtml(t(req.locale, 'privacyDate'))}: ${escapeHtml(config.legal.privacyNoticeDate || t(req.locale, 'privacyDateMissing'))}</p>`;
     const body = `
       <article class="legal">
         ${legal.missing ? `<h1>${escapeHtml(t(req.locale, 'privacyTitle'))}</h1><p>${escapeHtml(t(req.locale, 'legalUnapproved'))}</p>` : renderMarkdown(legal.markdown)}
+        ${meta}
       </article>`;
     page(req, res, t(req.locale, 'privacyTitle'), body);
   });
@@ -931,7 +936,10 @@ async function createApp(options = {}) {
     await query(`DELETE FROM screening_results WHERE paper_id = :id`, { id: paperId });
     await query(`DELETE FROM screening_jobs WHERE paper_id = :id`, { id: paperId });
     await query(`DELETE FROM rechecks WHERE paper_id = :id`, { id: paperId });
-    await query(`UPDATE consent_records SET paper_id = NULL WHERE paper_id = :id`, { id: paperId });
+    await query(
+      `UPDATE consent_records SET paper_id = NULL, paper_closed_at = :now WHERE paper_id = :id`,
+      { id: paperId, now: nowSql() }
+    );
   }
 
   async function removePaperRecord(paper) {

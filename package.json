@@ -13,10 +13,11 @@
     "migrate": "node scripts/migrate.js",
     "seed": "node scripts/seed-preview.js",
     "recheck": "node scripts/recheck.js",
+    "cleanup": "node scripts/cleanup.js",
     "authorize-drive": "node scripts/authorize-drive.js",
     "check-drive": "node scripts/check-drive-access.js",
     "build:preview": "esbuild src/agentation-preview.jsx --bundle --outfile=public/js/agentation.js --format=iife",
-    "test": "npm run build:preview && node --test --test-concurrency=1 tests/*.test.js && python3 tests/worker_mock.py"
+    "test": "npm run build:preview && node --test --test-concurrency=1 tests/*.test.js && python3 tests/worker_mock.py && python3 tests/worker_retention.py"
   },
   "dependencies": {
     "agentation": "^3.1.2",

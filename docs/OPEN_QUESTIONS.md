@@ -19,12 +19,12 @@ Still open:
 
 ## Privacy and consent
 
-- Pal must approve the privacy notice and submission consent before launch.
-- The unapproved draft texts are **not** in this public repository. The site loads configurable files and currently ships only placeholders.
+- Pal approved the privacy terms. The approved privacy notice and consent texts are **not** in this public repository. The site loads them from server paths.
+- How to keep earlier versions of those texts is documented in `docs/LEGAL_VERSIONS.md`.
 - Whether permission for AI providers to train on uploaded papers should be a separate, optional consent. The current form follows the decided rule that authors must consent before submitting, and records that choice.
 - Legal bases, transfer safeguards, Article 22 assessment, and the process for requesting human review.
 - How withdrawal of consent affects unpublished and published papers.
-- How long account data, consent records, logs, and withdrawal notices are kept after account deletion. Consent records are kept for now, because their retention period has not been approved.
+- Retention periods are decided and documented in `RULES.md`. Withdrawal notices are kept indefinitely.
 
 ## Operations
 

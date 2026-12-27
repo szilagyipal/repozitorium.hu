@@ -55,8 +55,14 @@ This repository is the main hub for the website. The rules and methods of the pr
 ### Retention and account deletion
 
 - Unpublished submissions are kept until the author deletes them.
+- Published papers are kept until they are withdrawn.
+- Withdrawal notices are kept indefinitely.
 - When an author deletes their account, all of their unpublished submissions are deleted.
 - When an author deletes their account, they choose whether to keep or withdraw their published papers.
+- Consent records are deleted 5 years after the account is deleted or the related paper is deleted or withdrawn, whichever happens first. An anonymized account row is then removed when no remaining record needs it.
+- Expired sessions and verification or other email links are deleted within 30 days after they expire.
+- Website application activity and audit records are deleted after 1 year.
+- Screening worker work files are deleted within 30 days after the screening or recheck. Only the worker's own run files are deleted.
 
 ### Accounts, notifications, and public profiles
 
@@ -72,7 +78,7 @@ This repository is the main hub for the website. The rules and methods of the pr
 - The privacy contact is repozitorium@jovogazdasag.eu.
 - Authors must acknowledge the privacy notice and give consent before submitting.
 - The website is to comply with the relevant EU regulations.
-- The privacy notice and the submission consent are still drafts for review. They are not published, and they are not approved yet.
+- Pal approved the privacy terms. The approved privacy notice and consent texts are not stored in this public repository.
 
 ### Infrastructure
 
@@ -97,6 +103,4 @@ These are proposals only. They are not decided.
 
 ## 4. Open questions
 
-- How long account data is kept after the account is deleted, apart from the deletion of unpublished submissions and the author's choice about published papers.
-- The exact text of the privacy notice and of the submission consent, which still need review and data-protection approval.
 - Whether permission for AI providers to train on uploaded papers should be a separate, optional consent.

@@ -1,6 +1,6 @@
 # Deployment (not performed)
 
-This document describes how the first working version can later be placed on Pal Szilagyi's existing hosting. **Do not deploy, publish, or merge until Pal asks.** The privacy texts are still unapproved.
+This document describes how the first working version can later be placed on Pal Szilagyi's existing hosting. **Do not deploy, publish, or merge until Pal asks.** The approved privacy texts stay off this public repository.
 
 ## Chosen stack
 
@@ -29,12 +29,13 @@ Use encrypted connections for every hop:
 2. In Setup Node.js App, choose Node.js 24, application root outside or inside the document root as cPanel requires, startup file `app.js`, and application URL `repozitorium.hu`.
 3. Set environment variables from `.env.example`. Generate new values for `SESSION_SECRET`, `SCREENING_API_TOKEN`, and `OPERATOR_API_TOKEN`.
 4. Set `PREVIEW_MODE=0`, `MAIL_TRANSPORT=graph`, `STORAGE_DRIVER=drive`, and `FORCE_HTTPS=1`. HTTPS already works on `repozitorium.hu` and `www.repozitorium.hu`.
-5. Place the approved privacy notice and consent texts on the server, and point `PRIVACY_NOTICE_*_PATH` and `CONSENT_TEXT_*_PATH` at those files. Do not commit unapproved drafts to this public repository.
+5. Place the approved privacy notice and consent texts on the server, and point `PRIVACY_NOTICE_*_PATH` and `CONSENT_TEXT_*_PATH` at those files. Set `PRIVACY_NOTICE_VERSION`, `PRIVACY_NOTICE_DATE`, and `CONSENT_VERSION`. Keep earlier versions as described in `docs/LEGAL_VERSIONS.md`. Do not commit the texts to this public repository.
 6. Set the Microsoft Graph tenant ID, client ID, and client secret, and confirm Exchange Online RBAC for Applications is scoped to `repozitorium@jovogazdasag.eu` only. Do not grant tenant-wide Graph `Mail.Send`.
 7. Authorize Google Drive with Pal's personal account `szilagyipal@gmail.com` as described in `docs/GOOGLE_DRIVE_OAUTH.md`. Store the OAuth client secret and refresh token in the environment or in the gitignored token file, not in git.
 8. Keep the Drive folders private. The website serves files after access checks.
 9. Add a cron job for `npm run recheck` or call `GET /api/screening/rechecks` from the screening assistant. Rechecks are due every three months after publication.
-10. Run `npm install --omit=dev` in the application root, then restart the Node.js app.
+10. Add a daily cron job for `npm run cleanup`. The Node app also runs the same retention cleanup at startup and once a day while it is running. Passenger may stop an idle app, so the cron job is the reliable schedule on this hosting.
+11. Run `npm install --omit=dev` in the application root, then restart the Node.js app.
 
 ## Local preview
 
@@ -53,4 +54,4 @@ Preview uses clearly labeled example data and a local mailbox at `/preview/mailb
 - No deployment
 - No publication of the site
 - No merge
-- No approved privacy notice
+- Approved privacy texts are not placed on the server by this change

@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS consent_records (
   consent_ai_training TINYINT(1) NOT NULL,
   coauthors_agreed TINYINT(1) NOT NULL,
   locale CHAR(2) NOT NULL,
+  paper_closed_at DATETIME NULL,
   created_at DATETIME NOT NULL,
   KEY consent_user_id (user_id),
   KEY consent_paper_id (paper_id),

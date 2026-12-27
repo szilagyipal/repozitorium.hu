@@ -849,6 +849,36 @@ def submit(site: Site, job_id, result: dict, findings: dict) -> dict:
     return site.submit_model(job_id, payload)
 
 
+RUN_DIR_RE = re.compile(r"^(job|recheck)-[0-9]+$")
+RUN_FILE_RE = re.compile(r"^[0-9]{8}-[0-9]{6}\.json$")
+RUN_RETENTION_DAYS = 30
+
+
+def cleanup_run_files(now=None) -> int:
+    """Delete only this worker's own run JSON files older than 30 days."""
+    if not os.path.isdir(WORK_DIR):
+        return 0
+    cutoff = (now or dt.datetime.now()).timestamp() - RUN_RETENTION_DAYS * 24 * 3600
+    removed = 0
+    work_root = os.path.realpath(WORK_DIR)
+    for name in os.listdir(work_root):
+        folder = os.path.join(work_root, name)
+        if not RUN_DIR_RE.match(name) or os.path.islink(folder) or not os.path.isdir(folder):
+            continue
+        if os.path.dirname(os.path.realpath(folder)) != work_root:
+            continue
+        for filename in os.listdir(folder):
+            path = os.path.join(folder, filename)
+            if not RUN_FILE_RE.match(filename) or not os.path.isfile(path) or os.path.islink(path):
+                continue
+            if os.path.getmtime(path) <= cutoff:
+                os.remove(path)
+                removed += 1
+        if not os.listdir(folder):
+            os.rmdir(folder)
+    return removed
+
+
 def save_run(kind: str, ident, data) -> None:
     d = os.path.join(WORK_DIR, f"{kind}-{ident}")
     os.makedirs(d, exist_ok=True)
@@ -1006,6 +1036,7 @@ def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "once"
     site = Site(BASE_URL, API_TOKEN)
     os.makedirs(WORK_DIR, exist_ok=True)
+    cleanup_run_files()
     lock = open(os.path.join(WORK_DIR, ".lock"), "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

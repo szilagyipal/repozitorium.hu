@@ -93,6 +93,7 @@ function loadConfig() {
     },
     legal: {
       privacyNoticeVersion: process.env.PRIVACY_NOTICE_VERSION || 'placeholder-unapproved',
+      privacyNoticeDate: process.env.PRIVACY_NOTICE_DATE || '',
       consentVersion: process.env.CONSENT_VERSION || 'placeholder-unapproved',
       privacyNoticeHuPath: process.env.PRIVACY_NOTICE_HU_PATH || path.join(root, 'config', 'legal', 'privacy-notice.hu.md'),
       privacyNoticeEnPath: process.env.PRIVACY_NOTICE_EN_PATH || path.join(root, 'config', 'legal', 'privacy-notice.en.md'),
