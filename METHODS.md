@@ -14,6 +14,7 @@
 - No numeric threshold for a substantial disagreement has been decided.
 - Results stay private until the author reviews them and confirms publication.
 - Unpublished submissions are kept until the author deletes them.
+- When an author deletes their account, all of their unpublished submissions are deleted.
 - After publication, the paper is rechecked every three months for retractions, corrections, and later plagiarism of the paper, and the author is notified.
 
 ## Proposed procedure

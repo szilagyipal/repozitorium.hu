@@ -20,6 +20,7 @@ This repository is the main hub for the website. The rules and methods of the pr
 ### Consent and publication
 
 - Before submitting, authors must acknowledge the privacy notice and give consent.
+- The submitter must confirm that all co-authors agreed to screening, AI training, and publication.
 - As part of the submission consent, authors expressly allow:
   - publication of the screening results;
   - upload of the paper to AI models for comparison and screening;
@@ -53,6 +54,7 @@ This repository is the main hub for the website. The rules and methods of the pr
 ### Retention and account deletion
 
 - Unpublished submissions are kept until the author deletes them.
+- When an author deletes their account, all of their unpublished submissions are deleted.
 - When an author deletes their account, they choose whether to keep or withdraw their published papers.
 
 ### Accounts, notifications, and public profiles
@@ -65,6 +67,7 @@ This repository is the main hub for the website. The rules and methods of the pr
 ### Data protection
 
 - The data controller is DENTAL-PANNONIA Zrt.
+- The privacy contact is repozitorium@jovogazdasag.eu.
 - Authors must acknowledge the privacy notice and give consent before submitting.
 - The website is to comply with the relevant EU regulations.
 - The privacy notice and the submission consent are still drafts for review. They are not published, and they are not approved yet.
@@ -91,7 +94,6 @@ These are proposals only. They are not decided.
 
 - What counts as a substantial disagreement between AI models. No numeric threshold has been decided.
 - How the scores of several models are combined into the 1 to 10 scores shown to the author.
-- Whether an unpublished submission is deleted when the author deletes the account, given that unpublished submissions are otherwise kept until the author deletes them.
-- How long account data is kept after the account is deleted, apart from the author's choice about published papers.
+- How long account data is kept after the account is deleted, apart from the deletion of unpublished submissions and the author's choice about published papers.
 - The exact text of the privacy notice and of the submission consent, which still need review and data-protection approval.
 - Whether permission for AI providers to train on uploaded papers should be a separate, optional consent.
