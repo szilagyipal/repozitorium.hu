@@ -10,6 +10,28 @@ The website will be available in Hungarian and English and will accept papers fr
 
 - [Project rules (draft)](RULES.md) — decided rules, separated from proposed details that still need a decision.
 - [Screening methods (draft)](METHODS.md) — how papers are screened, rated, and rechecked.
+- Website application — first working version for local preview. It is not launched.
+- [Deployment notes](docs/DEPLOYMENT.md) — stack choice and encrypted-connection requirements. Nothing has been deployed.
+- [Screening API](docs/SCREENING_API.md) — secure integration for Pal's assistant.
+- [Open questions](docs/OPEN_QUESTIONS.md) — undecided items left configurable.
+
+## Local preview
+
+The first working version runs on Node.js and MariaDB, matching the hosting options on the GoDaddy account.
+
+```bash
+cp .env.example .env
+npm install
+npm run preview
+```
+
+Open `http://127.0.0.1:3000`. Hungarian is the default. Use the language switch for English. Preview mode shows a banner, labeled example papers, and a local mailbox at `/preview/mailbox`.
+
+Example author login for preview only: `pelda.szerzo@example.invalid` / `preview-author-1`.
+
+Privacy notice and consent texts are placeholders. The unapproved drafts are not stored in this public repository. Pal must approve the final texts before launch.
+
+Do not deploy, publish, or merge until Pal asks.
 
 ## Setup status
 

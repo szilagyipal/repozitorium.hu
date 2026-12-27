@@ -1,0 +1,54 @@
+# Deployment (not performed)
+
+This document describes how the first working version can later be placed on Pal Szilagyi's existing hosting. **Do not deploy, publish, or merge until Pal asks.** The privacy texts are still unapproved.
+
+## Chosen stack
+
+The GoDaddy cPanel account can run PHP 8.5, Node.js 24 via CloudLinux/Passenger, Python 3.11 via CloudLinux/Passenger, and MariaDB 10.11.
+
+This version uses **Node.js 24 + MariaDB 10.11**. Passenger can start `app.js`. The document root is `/home/szilagyipal/public_html/repozitorium.hu`.
+
+PHP was not chosen because the screening API, consent records, and Drive access checks are simpler to keep in one Node process. Python would also work, but Node 24 is available on the same Passenger setup.
+
+## Encrypted connections only
+
+Use encrypted connections for every hop:
+
+- Visitors reach the site only over **HTTPS**. After Cloudflare DNS and a valid origin certificate are in place, set `FORCE_HTTPS=1`.
+- Cloudflare should use Full (strict) TLS to the origin once a valid certificate is installed. The current origin certificate is still self-signed, so HTTPS for the new site is not ready.
+- MariaDB connections that leave the local machine must use TLS (`DB_SSL=1`). On the same cPanel account, a local socket or localhost connection stays on the server.
+- Google Drive API calls use HTTPS.
+- Screening and operator API calls must use HTTPS and bearer tokens.
+- SMTP must use STARTTLS on port 587 or SMTPS on port 465. The sender is `repozitorium@jovogazdasag.eu`.
+- Do not put secrets in this public repository.
+
+## Suggested cPanel steps, when Pal later asks to deploy
+
+1. Create a MariaDB database and user in cPanel. Import is done by the app migration (`npm run migrate`).
+2. In Setup Node.js App, choose Node.js 24, application root outside or inside the document root as cPanel requires, startup file `app.js`, and application URL `repozitorium.hu`.
+3. Set environment variables from `.env.example`. Generate new values for `SESSION_SECRET`, `SCREENING_API_TOKEN`, and `OPERATOR_API_TOKEN`.
+4. Set `PREVIEW_MODE=0`, `STORAGE_DRIVER=drive`, and `FORCE_HTTPS=1` only after HTTPS works.
+5. Place the approved privacy notice and consent texts on the server, and point `PRIVACY_NOTICE_*_PATH` and `CONSENT_TEXT_*_PATH` at those files. Do not commit unapproved drafts to this public repository.
+6. Create a Google service account, share **only** the private Drive folders with that account, and store the JSON in an environment variable, not in git.
+7. Keep the Drive folders private. The website serves files after access checks.
+8. Add a cron job for `npm run recheck` or call `GET /api/screening/rechecks` from the screening assistant. Rechecks are due every three months after publication.
+9. Run `npm install --omit=dev` in the application root, then restart the Node.js app.
+
+## Local preview
+
+```bash
+# MariaDB 10.11 locally, then:
+cp .env.example .env
+# keep PREVIEW_MODE=1 for local preview
+npm install
+npm run preview
+```
+
+Preview uses clearly labeled example data, a local mailbox at `/preview/mailbox`, and example screening settings that are **not** project decisions.
+
+## What is not done here
+
+- No deployment
+- No publication of the site
+- No merge
+- No approved privacy notice

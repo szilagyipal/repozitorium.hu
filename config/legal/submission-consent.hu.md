@@ -1,0 +1,17 @@
+# Beküldési hozzájárulás — helykitöltő
+
+> **Nincs jóváhagyva.** Ez a szöveg helykitöltő. A végleges hozzájárulást Pal Szilágyinak jóvá kell hagynia.
+
+Változat: `placeholder-unapproved`.
+
+Beküldés előtt a szerzőnek tudomásul kell vennie az adatkezelési tájékoztatót, és kifejezett hozzájárulást kell adnia:
+
+- a tanulmány feltöltéséhez AI-modellekbe összehasonlítás és vizsgálat céljából;
+- a vizsgálati eredmények későbbi közzétételéhez, csak a szerző későbbi megerősítése után;
+- ahhoz, hogy az AI-szolgáltatók a feltöltött tanulmányt modelljeik tanítására használják.
+
+A beküldőnek meg kell erősítenie, hogy minden társszerző hozzájárult a vizsgálathoz, az AI-tanításhoz és a közzétételhez.
+
+A szolgáltatás rögzíti a hozzájárulás változatát és időpontját.
+
+Nyitott kérdés: az AI-tanítási engedély külön, választható hozzájárulás legyen-e.

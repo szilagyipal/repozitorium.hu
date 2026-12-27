@@ -1,0 +1,5 @@
+{
+  "note": "Example preview settings only. These values are not project decisions.",
+  "disagreementThresholdExample": 2,
+  "scoreCombinationExample": "mean"
+}
