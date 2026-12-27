@@ -170,21 +170,36 @@ h3 {
   margin: var(--space-0) var(--space-0) var(--space-100);
 }
 
-main h1 + p,
-main h2 + p,
-main h2 + table,
-main h2 + ul { margin-block-start: var(--space-0); }
+p, li, ul, ol, dl, dd, figure { margin: var(--space-0); }
 
-p, li, h1, h2, h3, ul, ol, dl, dd, figure { margin: var(--space-0); }
-
-p, li { max-width: var(--measure); }
+p { max-width: var(--measure); }
 
 p + p, .paper-row p + p, .stack > p, fieldset > p { margin-block-start: var(--space-200); }
+
+h1 {
+  margin: var(--space-0) var(--space-0) var(--space-200);
+}
+
+h2 {
+  margin: var(--space-400) var(--space-0) var(--space-200);
+}
+
+h3 {
+  margin: var(--space-0) var(--space-0) var(--space-100);
+}
+
+main h1 + p,
+main h1 + search,
+main h1 + form,
+main h2 + p,
+main h2 + table,
+main h2 + ul,
+main h2 + dl { margin-block-start: var(--space-0); }
 
 .search-bar {
   display: grid;
   gap: var(--space-150);
-  margin-block-end: var(--space-400);
+  margin-block: var(--space-0) var(--space-400);
 }
 
 .search-bar form {
@@ -205,10 +220,12 @@ p + p, .paper-row p + p, .stack > p, fieldset > p { margin-block-start: var(--sp
   list-style: none;
   margin: var(--space-0);
   padding: var(--space-0);
+  width: 100%;
 }
 
 .paper-row {
-  padding-block: var(--space-200);
+  width: 100%;
+  padding-block: var(--space-300);
   border-bottom: 0.0625rem solid var(--color-line);
 }
 
@@ -218,6 +235,7 @@ p + p, .paper-row p + p, .stack > p, fieldset > p { margin-block-start: var(--sp
   font-size: 1rem;
   line-height: 1.5;
   font-weight: 600;
+  max-width: none;
 }
 
 .paper-row a,
@@ -242,6 +260,20 @@ main p a {
   padding-block-start: var(--space-300);
 }
 
+.paper-main > h1 { margin-block-end: var(--space-200); }
+
+.paper-main > .meta,
+.paper-main > p.meta { margin-block-start: var(--space-100); }
+
+.paper-side > h2 { margin-block-start: var(--space-400); }
+
+.paper-side > p { margin-block-end: var(--space-200); }
+
+.paper-side > .actions + .meta-list,
+.paper-side > p + .actions { margin-block-start: var(--space-200); }
+
+.paper-side > .actions + h2 { margin-block-start: var(--space-400); }
+
 .meta-list {
   margin: var(--space-0);
 }
@@ -263,6 +295,12 @@ main p a {
 .meta-list dd { margin: var(--space-0); }
 
 .stack { display: grid; gap: var(--space-300); }
+
+form.stack { margin-block-start: var(--space-300); }
+
+h1 + form.stack { margin-block-start: var(--space-0); }
+
+form.section-form { gap: var(--space-500); }
 
 .field { display: grid; gap: var(--space-100); }
 

@@ -108,7 +108,8 @@ One family only: the system sans-serif stack. No display serif, no second webfon
 Search and paper listings come first. There is no marketing hero.
 
 - Content width follows the house grid: 16px margins on compact screens, 24px from 600px, max 1296px including margins.
-- Paper listings are a single column of rows separated by hairline dividers.
+- Paper listings span the full content width. Dividers run across the listing, while abstracts stay within a readable measure.
+- More space sits above a section heading than below it.
 - A paper page uses two columns from the expanded breakpoint: abstract and scores in the main column, downloads and citations in the sidebar.
 - Forms are grouped in fieldsets. Controls are 48px high.
 - Desktop navigation stays on one line. Compact screens use a menu disclosure.
