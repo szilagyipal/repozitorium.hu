@@ -19,7 +19,8 @@ Use encrypted connections for every hop:
 - MariaDB connections that leave the local machine must use TLS (`DB_SSL=1`). On the same cPanel account, a local socket or localhost connection stays on the server.
 - Google Drive API calls use HTTPS.
 - Screening and operator API calls must use HTTPS and bearer tokens.
-- SMTP must use STARTTLS on port 587 or SMTPS on port 465. The sender is `repozitorium@jovogazdasag.eu`.
+- Production mail uses Microsoft Graph over HTTPS. The sender is `repozitorium@jovogazdasag.eu`. See `docs/MICROSOFT_GRAPH_MAIL.md`.
+- GoDaddy hosting cannot connect to Microsoft 365 SMTP on ports 587 and 465. If `MAIL_TRANSPORT=smtp` is used on another host, SMTP must still use STARTTLS or SMTPS.
 - Do not put secrets in this public repository.
 
 ## Suggested cPanel steps, when Pal later asks to deploy
@@ -27,12 +28,13 @@ Use encrypted connections for every hop:
 1. Create a MariaDB database and user in cPanel. Import is done by the app migration (`npm run migrate`).
 2. In Setup Node.js App, choose Node.js 24, application root outside or inside the document root as cPanel requires, startup file `app.js`, and application URL `repozitorium.hu`.
 3. Set environment variables from `.env.example`. Generate new values for `SESSION_SECRET`, `SCREENING_API_TOKEN`, and `OPERATOR_API_TOKEN`.
-4. Set `PREVIEW_MODE=0`, `STORAGE_DRIVER=drive`, and `FORCE_HTTPS=1` only after HTTPS works.
+4. Set `PREVIEW_MODE=0`, `MAIL_TRANSPORT=graph`, `STORAGE_DRIVER=drive`, and `FORCE_HTTPS=1` only after HTTPS works.
 5. Place the approved privacy notice and consent texts on the server, and point `PRIVACY_NOTICE_*_PATH` and `CONSENT_TEXT_*_PATH` at those files. Do not commit unapproved drafts to this public repository.
-6. Authorize Google Drive with Pal's personal account `szilagyipal@gmail.com` as described in `docs/GOOGLE_DRIVE_OAUTH.md`. Store the OAuth client secret and refresh token in the environment or in the gitignored token file, not in git.
-7. Keep the Drive folders private. The website serves files after access checks.
-8. Add a cron job for `npm run recheck` or call `GET /api/screening/rechecks` from the screening assistant. Rechecks are due every three months after publication.
-9. Run `npm install --omit=dev` in the application root, then restart the Node.js app.
+6. Set the Microsoft Graph tenant ID, client ID, and client secret, and confirm Exchange Online RBAC for Applications is scoped to `repozitorium@jovogazdasag.eu` only. Do not grant tenant-wide Graph `Mail.Send`.
+7. Authorize Google Drive with Pal's personal account `szilagyipal@gmail.com` as described in `docs/GOOGLE_DRIVE_OAUTH.md`. Store the OAuth client secret and refresh token in the environment or in the gitignored token file, not in git.
+8. Keep the Drive folders private. The website serves files after access checks.
+9. Add a cron job for `npm run recheck` or call `GET /api/screening/rechecks` from the screening assistant. Rechecks are due every three months after publication.
+10. Run `npm install --omit=dev` in the application root, then restart the Node.js app.
 
 ## Local preview
 

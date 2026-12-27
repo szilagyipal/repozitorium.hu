@@ -57,12 +57,18 @@ function loadConfig() {
       ssl: bool(process.env.DB_SSL, false),
     },
     mail: {
+      transport: (process.env.MAIL_TRANSPORT || (previewMode ? 'preview' : 'graph')).toLowerCase(),
       host: process.env.SMTP_HOST || '',
       port: Number(process.env.SMTP_PORT || 587),
       secure: bool(process.env.SMTP_SECURE, false),
       user: process.env.SMTP_USER || '',
       password: process.env.SMTP_PASSWORD || '',
       from: process.env.MAIL_FROM || 'repozitorium@jovogazdasag.eu',
+      graph: {
+        tenantId: process.env.MS_GRAPH_TENANT_ID || '',
+        clientId: process.env.MS_GRAPH_CLIENT_ID || '',
+        clientSecret: process.env.MS_GRAPH_CLIENT_SECRET || '',
+      },
     },
     storage: {
       driver: process.env.STORAGE_DRIVER || (previewMode ? 'local' : 'drive'),
@@ -78,10 +84,11 @@ function loadConfig() {
       },
       folders: {
         root: process.env.DRIVE_ROOT_FOLDER_ID || '16pNHEN92VJl1GSBzyBUKU_dmWTc44pdn',
-        new_submissions: process.env.DRIVE_NEW_SUBMISSIONS_FOLDER_ID || '13xThLaRgAQa7JvCm5PDXG6e4jiP_nbA_',
-        awaiting_confirmation: process.env.DRIVE_AWAITING_CONFIRMATION_FOLDER_ID || '1ZGO2ZGEkrcuNajm5-bt0i8j2OdtWs3Js',
-        published: process.env.DRIVE_PUBLISHED_FOLDER_ID || '10v9eDGsof6rPWUJ_yXqqcFBemETlgFUp',
-        withdrawn: process.env.DRIVE_WITHDRAWN_FOLDER_ID || '1FliBl0wvaAL4EbAmBVgeQqLbZQsXgyfC',
+        websiteFiles: process.env.DRIVE_WEBSITE_FILES_FOLDER_ID || '1vXHShsXks-jY1TDIr3kQ6qKInW1T8EXh',
+        new_submissions: process.env.DRIVE_NEW_SUBMISSIONS_FOLDER_ID || '1nzCkmYLtehCkws8-iglLs82rBTcd4XKw',
+        awaiting_confirmation: process.env.DRIVE_AWAITING_CONFIRMATION_FOLDER_ID || '1Hi8T9p5f2dRYgPqvvUQIJ_F7ydK5xeRz',
+        published: process.env.DRIVE_PUBLISHED_FOLDER_ID || '1J4EioQscls5aVFuPdzjxnnLEl3lMxF6M',
+        withdrawn: process.env.DRIVE_WITHDRAWN_FOLDER_ID || '1mWsudCZMxewofhZujZZkR7cQCAQtypfl',
       },
     },
     legal: {

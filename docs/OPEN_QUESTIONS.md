@@ -19,10 +19,10 @@ These items are not decided. The working version leaves them configurable or mar
 
 - Allowed upload types other than PDF.
 - Exact MTMT profile URL pattern. Authors can enter both the MTMT number and the link.
-- Email provider for `repozitorium@jovogazdasag.eu`.
 - Whether a public profile remains after account deletion if published papers are kept. The current implementation keeps the paper and author names on the paper, and removes the login.
 - DNS, Cloudflare, and a valid HTTPS certificate for `repozitorium.hu` are still pending, as recorded in the README.
-- Google Drive OAuth credentials and the first authorization of `szilagyipal@gmail.com` have not been created. See `docs/GOOGLE_DRIVE_OAUTH.md`.
+- Microsoft Graph tenant ID, client ID, client secret, and the Exchange Online RBAC assignment for `repozitorium@jovogazdasag.eu` still need to be configured on the server. See `docs/MICROSOFT_GRAPH_MAIL.md`.
+- Google Drive OAuth client credentials and the hosting refresh token still need to be configured. The website uses the app-created folders under `A REPOZITORIUM`. See `docs/GOOGLE_DRIVE_OAUTH.md`.
 
 ## Implementation choices that are not project rules
 

@@ -16,7 +16,7 @@
     "authorize-drive": "node scripts/authorize-drive.js",
     "check-drive": "node scripts/check-drive-access.js",
     "build:preview": "esbuild src/agentation-preview.jsx --bundle --outfile=public/js/agentation.js --format=iife",
-    "test": "npm run build:preview && node --test tests/*.test.js"
+    "test": "npm run build:preview && node --test --test-concurrency=1 tests/*.test.js"
   },
   "dependencies": {
     "agentation": "^3.1.2",

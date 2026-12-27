@@ -62,6 +62,7 @@ This repository is the main hub for the website. The rules and methods of the pr
 
 - Authors can register an account and see their own papers and the outcome of the screening.
 - Verification emails and author notifications are sent from the project address repozitorium@jovogazdasag.eu.
+- Production mail is sent through Microsoft Graph over HTTPS, and only from repozitorium@jovogazdasag.eu.
 - An author may have a public profile showing their name, MTMT number and link, ORCID, and faculty affiliation.
 - The email address on a public profile is optional.
 
@@ -80,6 +81,7 @@ This repository is the main hub for the website. The rules and methods of the pr
 - Cloudflare is the DNS provider. The nameservers at Rackhost were changed to Cloudflare. At the time of this update, public DNS lookups still showed the earlier nameservers, so propagation and HTTPS for the new site may still be pending.
 - Papers are hosted on Google Drive at the start. The Drive storage stays private; the website is what makes a published paper downloadable.
 - The website uploads papers to Google Drive with the project owner's authorized personal Google account, `szilagyipal@gmail.com`, through OAuth. A service account is not used, because it generally cannot upload files into a personal Drive.
+- Drive access uses the `drive.file` scope. The website stores papers in private folders created by the app under `A REPOZITORIUM`.
 - This GitHub repository, containing the rules and methods, is public.
 
 ## 3. Proposed details
@@ -87,7 +89,7 @@ This repository is the main hub for the website. The rules and methods of the pr
 These are proposals only. They are not decided.
 
 - **Download and citation.** A published paper page would offer a download, a citation option, and a suggested reference, including export formats such as EndNote and RIS, and the DOI when one exists. The presentation would follow the example of SSRN.
-- **Drive organisation.** Papers are kept in private folders for new submissions, papers awaiting the author's confirmation, published papers, and withdrawn papers. A separate folder for each paper and its versions would be created once papers exist.
+- **Drive organisation.** A separate folder for each paper and its versions would be created once papers exist.
 - **Screening operation.** Submissions would be organised by the Academic Repository service, which may use other AI models directly, through other applications, or on the project owner's computers.
 - **Score presentation.** The four scores would be shown together, with a short explanation of what each score means.
 - **Withdrawal notice.** The public notice would state that the paper was withdrawn, without keeping the paper file or the screening results available.

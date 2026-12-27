@@ -14,6 +14,12 @@ describe('Google Drive OAuth configuration', () => {
     assert.equal(config.storage.googleOAuth.accountEmail, 'szilagyipal@gmail.com');
     assert.equal(config.disagreementThreshold, 3);
     assert.equal(config.scoreCombination, 'median');
+    assert.equal(config.storage.folders.root, '16pNHEN92VJl1GSBzyBUKU_dmWTc44pdn');
+    assert.equal(config.storage.folders.websiteFiles, '1vXHShsXks-jY1TDIr3kQ6qKInW1T8EXh');
+    assert.equal(config.storage.folders.new_submissions, '1nzCkmYLtehCkws8-iglLs82rBTcd4XKw');
+    assert.equal(config.storage.folders.awaiting_confirmation, '1Hi8T9p5f2dRYgPqvvUQIJ_F7ydK5xeRz');
+    assert.equal(config.storage.folders.published, '1J4EioQscls5aVFuPdzjxnnLEl3lMxF6M');
+    assert.equal(config.storage.folders.withdrawn, '1mWsudCZMxewofhZujZZkR7cQCAQtypfl');
   });
 
   it('refuses to start Drive storage without OAuth credentials', () => {

@@ -14,7 +14,7 @@ https://www.googleapis.com/auth/drive.file
 
 This is the narrowest practical Drive scope for creating and updating the paper files the website stores. It does not grant access to the rest of the Drive.
 
-`drive.file` can create files and can modify files the app created, or files and folders the account holder opens or shares with the app. The four existing private folders were not created by this app. After the first authorization, run the access check. If Google denies access to those folders, Pal must open or grant those folders to the app. Do not widen the scope to full Drive access unless Pal later decides that.
+`drive.file` can create files and can modify files the app created, or files and folders the account holder opens or shares with the app. The original status folders were not reachable with this limited authorization, so the app created new private folders inside `A REPOZITORIUM`. Keep the `drive.file` scope. Do not widen it to full Drive access.
 
 ## What stays private
 
@@ -25,11 +25,12 @@ This is the narrowest practical Drive scope for creating and updating the paper 
 
 Folder IDs:
 
-- Root: `16pNHEN92VJl1GSBzyBUKU_dmWTc44pdn`
-- New submissions: `13xThLaRgAQa7JvCm5PDXG6e4jiP_nbA_`
-- Awaiting author confirmation: `1ZGO2ZGEkrcuNajm5-bt0i8j2OdtWs3Js`
-- Published papers: `10v9eDGsof6rPWUJ_yXqqcFBemETlgFUp`
-- Withdrawn papers: `1FliBl0wvaAL4EbAmBVgeQqLbZQsXgyfC`
+- Root, `A REPOZITORIUM`: `16pNHEN92VJl1GSBzyBUKU_dmWTc44pdn`
+- Website files, `repozitorium.hu website files`: `1vXHShsXks-jY1TDIr3kQ6qKInW1T8EXh`
+- New submissions: `1nzCkmYLtehCkws8-iglLs82rBTcd4XKw`
+- Awaiting author confirmation: `1Hi8T9p5f2dRYgPqvvUQIJ_F7ydK5xeRz`
+- Published papers: `1J4EioQscls5aVFuPdzjxnnLEl3lMxF6M`
+- Withdrawn papers: `1mWsudCZMxewofhZujZZkR7cQCAQtypfl`
 
 ## One-time authorization, when Pal asks
 
@@ -48,7 +49,7 @@ node scripts/authorize-drive.js AUTHORIZATION_CODE
 ```
 
 5. The script stores the refresh token in `data/google-drive-oauth.json`, which is gitignored. On the hosting account, prefer `GOOGLE_OAUTH_REFRESH_TOKEN` in the environment.
-6. Check that the four folders are reachable:
+6. Check that the four website status folders are reachable:
 
 ```bash
 node scripts/check-drive-access.js
