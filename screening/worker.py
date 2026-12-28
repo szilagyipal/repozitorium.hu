@@ -172,9 +172,39 @@ class Site:
 
 # ---------------------------------------------------------------- PDF text
 
-def pdf_to_text(data: bytes) -> str:
-    if not shutil.which("pdftotext"):
-        raise RuntimeError("pdftotext is not installed. On the Mac mini, install Poppler with: brew install poppler")
+def load_pymupdf():
+    try:
+        import pymupdf
+        return pymupdf
+    except ImportError:
+        pass
+    try:
+        import fitz
+        return fitz
+    except ImportError:
+        return None
+
+
+def pdf_extractor_name() -> str:
+    if shutil.which("pdftotext"):
+        return "pdftotext"
+    if load_pymupdf() is not None:
+        return "pymupdf"
+    return ""
+
+
+def require_pdf_extractor() -> None:
+    if pdf_extractor_name():
+        return
+    raise SystemExit(
+        "PDF text extraction needs pdftotext or PyMuPDF. "
+        f"This interpreter is {sys.executable}. "
+        "On the Mac mini, use the system Python that can import PyMuPDF, "
+        "for example: /usr/bin/python3 -c \"import fitz\""
+    )
+
+
+def pdf_to_text_pdftotext(data: bytes) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         src = os.path.join(tmp, "in.pdf")
         with open(src, "wb") as f:
@@ -185,6 +215,29 @@ def pdf_to_text(data: bytes) -> str:
             out = subprocess.run(["pdftotext", src, "-"], capture_output=True, timeout=120)
             text = out.stdout.decode("utf-8", "replace")
     return text.replace("\x0c", "\n")
+
+
+def pdf_to_text_pymupdf(data: bytes) -> str:
+    module = load_pymupdf()
+    if module is None:
+        raise RuntimeError("PyMuPDF is not available in this Python interpreter")
+    document = module.open(stream=data, filetype="pdf")
+    try:
+        pages = [page.get_text("text") for page in document]
+    finally:
+        document.close()
+    return "\n".join(pages).replace("\x0c", "\n")
+
+
+def pdf_to_text(data: bytes) -> str:
+    if shutil.which("pdftotext"):
+        return pdf_to_text_pdftotext(data)
+    if load_pymupdf() is not None:
+        return pdf_to_text_pymupdf(data)
+    raise RuntimeError(
+        "PDF text extraction needs pdftotext or PyMuPDF. "
+        f"This interpreter is {sys.executable}."
+    )
 
 
 # ---------------------------------------------------------------- references
@@ -794,30 +847,59 @@ def remaining_is_zero(value) -> bool:
     return number <= 0
 
 
-def walk_quota(node, group_name=""):
+def walk_quota(node, group_name="", group_id=""):
     found = []
     if isinstance(node, dict):
-        name = str(node.get("name") or node.get("group") or node.get("title") or group_name)
+        own_name = str(node.get("name") or node.get("group") or node.get("title") or "")
+        own_id = str(node.get("id") or "")
+        child_group_name = group_name
+        child_group_id = group_id
+        if any(key in node for key in ("buckets", "groups", "limits")):
+            child_group_name = own_name or group_name
+            child_group_id = own_id or group_id
         if "remaining_fraction" in node or "remaining" in node or "remainingPercent" in node:
-            found.append((name, node))
+            found.append({
+                "group_name": group_name or own_name,
+                "group_id": group_id or own_id,
+                "name": own_name or group_name,
+                "id": own_id,
+                "node": node,
+            })
         for value in node.values():
-            found.extend(walk_quota(value, name))
+            found.extend(walk_quota(value, child_group_name, child_group_id))
     elif isinstance(node, list):
         for item in node:
-            found.extend(walk_quota(item, group_name))
+            found.extend(walk_quota(item, group_name, group_id))
     return found
 
 
+def quota_disabled(node: dict) -> bool:
+    if node.get("disabled") is True or node.get("isDisabled") is True:
+        return True
+    if node.get("enabled") is False:
+        return True
+    status = str(node.get("status") or "").lower()
+    return status in ("disabled", "inactive")
+
+
+def is_gemini_quota(entry: dict) -> bool:
+    labels = " ".join([
+        str(entry.get("group_name") or ""),
+        str(entry.get("group_id") or ""),
+        str(entry.get("name") or ""),
+        str(entry.get("id") or ""),
+    ]).lower()
+    if "gemini" in labels:
+        return True
+    return False
+
+
 def gemini_quota_exhausted(payload) -> bool:
-    entries = walk_quota(payload)
-    gemini = []
-    for name, node in entries:
-        label = name.lower()
-        if "gemini" in label and "claude" not in label and "gpt" not in label:
-            gemini.append(node)
+    gemini = [entry for entry in walk_quota(payload) if is_gemini_quota(entry) and not quota_disabled(entry["node"])]
     if not gemini:
         return False
-    for node in gemini:
+    for entry in gemini:
+        node = entry["node"]
         remaining = node.get("remaining_fraction", node.get("remaining", node.get("remainingPercent")))
         if remaining_is_zero(remaining):
             return True
@@ -1401,6 +1483,8 @@ def process_recheck(site: Site, rc: dict) -> dict:
 
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "once"
+    if cmd != "status":
+        require_pdf_extractor()
     site = Site(BASE_URL, API_TOKEN)
     os.makedirs(WORK_DIR, exist_ok=True)
     cleanup_run_files()

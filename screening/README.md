@@ -6,7 +6,7 @@ The worker does not publish papers, and it does not redistribute restricted copi
 
 ## Files
 
-- `worker.py` — the worker. It uses the Python 3 standard library, `pdftotext`, and the official Grok Build and Antigravity CLIs.
+- `worker.py` — the worker. It uses the Python 3 standard library, `pdftotext` or PyMuPDF, and the official Grok Build and Antigravity CLIs.
 - `runs/` — created at runtime for per-job and per-recheck records. These records keep metadata and model scores. They do not store source full texts or secrets. This directory is gitignored. The worker deletes its own run JSON files within 30 days after the screening or recheck. It does not delete `legitimate-sources/` or other files.
 - `legitimate-sources/` — optional local folder for copies Pal has legitimate access to. Name each file with the DOI, with `/` replaced by `_`, or with a slug of the title. Nothing in this folder is redistributed. This directory is gitignored.
 - `launchd/hu.repozitorium.screening.plist.example` — example launchd job for the Mac mini. Copy it only when Pal asks to schedule the worker.
@@ -15,8 +15,7 @@ Do not commit screening tokens, downloaded papers, source copies, or CLI login f
 
 ## Requirements
 
-- Python 3
-- `pdftotext` from Poppler. It is not installed by default on the Mac mini. Install it with `brew install poppler`. If it is missing, the worker stops with a clear error.
+- Python 3 that can extract PDF text. The worker uses `pdftotext` when that command is on `PATH`. If `pdftotext` is missing, it uses PyMuPDF from the same Python interpreter. The Mac mini has neither `pdftotext` nor Homebrew. Its system Python 3.9 already has PyMuPDF 1.26.5, which extracted Hungarian `ő` and `ű` in testing. Check the interpreter with `/usr/bin/python3 -c "import fitz"`. If neither extractor is available, the worker stops and names the interpreter.
 - Official Grok Build CLI at `~/.grok/bin/grok`, already signed in
 - Official Antigravity CLI at `/Applications/Gemini.app/Contents/Helpers/agy`, already signed in
 - Website base URL and `SCREENING_API_TOKEN`
@@ -29,7 +28,7 @@ The worker uses the CLIs' existing sign-in. It does not read, extract, or reuse 
 - Second screener: Gemini Helium High, model `gemini-helium-high`
 - Third model for disagreements: Gemini Neon High, model `gemini-4-neon-high`
 
-The worker checks `agy login --status` and `agy usage --json` before an Antigravity call, and it looks only at the Gemini quota group. An unused Claude or GPT group with no remaining quota does not block Gemini. `grok usage --json` currently exits with an error saying plan usage is not available there. The worker treats that message as an unavailable check, not as exhaustion, and continues with the subscription CLI. If a model call itself reports that the relevant quota is exhausted, the paper stays pending. The worker does not call the paid Gemini API or the NVIDIA API.
+The worker checks `agy login --status` and `agy usage --json` before an Antigravity call. The real usage JSON nests buckets under groups. The Gemini group is named `Gemini Models`, and its buckets are `Weekly Limit Remaining` (`gemini-weekly`) and `Five Hour Limit Remaining` (`gemini-5h`). The worker keeps the parent group name while reading those buckets. A Gemini bucket with remaining quota 0 leaves the paper pending. The separate `Claude and GPT models` group can be at 0 and does not block Gemini. Disabled buckets are ignored. `grok usage --json` currently exits with an error saying plan usage is not available there. The worker treats that message as an unavailable check, not as exhaustion, and continues with the subscription CLI. If a model call itself reports that the relevant quota is exhausted, the paper stays pending. The worker does not call the paid Gemini API or the NVIDIA API.
 
 ## Configuration
 
@@ -78,12 +77,12 @@ These CLIs share storage with personal use. The worker does not rewrite `~/.grok
 
 ## Mac mini schedule
 
-When Pal asks to schedule the worker, copy the example plist to `~/Library/LaunchAgents/`, replace the repository path and token, then load it with `launchctl`. Do not install this on the GoDaddy account.
+When Pal asks to schedule the worker, copy the example plist to `~/Library/LaunchAgents/`, replace the repository path and token, then load it with `launchctl`. The example starts `/usr/bin/python3`, which is the Mac mini system Python that can load PyMuPDF. Before loading the job, confirm that interpreter with `/usr/bin/python3 -c "import fitz"`. If a different Python is required, change `ProgramArguments` to that interpreter. Do not install this on the GoDaddy account.
 
 ## What it does
 
 1. Lists jobs from `GET /api/screening/jobs` and downloads each PDF from `GET /api/screening/jobs/:id/file`.
-2. Extracts text with `pdftotext` and takes the longer of the PDF reference list and the references supplied by the author.
+2. Extracts text with `pdftotext` when available, otherwise with PyMuPDF, and takes the longer of the PDF reference list and the references supplied by the author.
 3. Resolves each reference by DOI, arXiv ID, or title search in OpenAlex, with Crossref as fallback.
 4. Obtains a permitted copy from an open-access PDF, CORE open-access full text, or a legitimate local copy. Otherwise the reference is marked `unchecked`.
 5. Sends the paper text and the evidence to Grok 4.7 and Gemini Helium High.
@@ -98,7 +97,7 @@ Only metadata about cited works is stored in results. Source full texts are not 
 - There is no OCR. A scanned PDF with no extractable text is not screened.
 - Later-plagiarism checks only look for later OpenAlex works with a near-identical title. They do not compare full texts.
 - Only one worker should run at a time.
-- `pdftotext` must be installed on the Mac mini.
+- The Mac mini launchd job must use a Python interpreter that can load PyMuPDF, unless `pdftotext` is installed later.
 - Shared Grok and Antigravity databases can retain leftover bytes of a deleted screening conversation. The worker does not compact those databases.
 
 See [METHODS.md](../METHODS.md) and [docs/SCREENING_API.md](../docs/SCREENING_API.md).

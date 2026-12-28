@@ -8,6 +8,7 @@
   <string>/Users/pal/repozitorium.hu</string>
   <key>ProgramArguments</key>
   <array>
+    <!-- Use a Python that can extract PDF text. On the Mac mini, /usr/bin/python3 is the system Python with PyMuPDF. Confirm with: /usr/bin/python3 -c "import fitz" -->
     <string>/usr/bin/python3</string>
     <string>/Users/pal/repozitorium.hu/screening/worker.py</string>
     <string>once</string>

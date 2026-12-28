@@ -87,17 +87,7 @@ class WorkerMockTests(unittest.TestCase):
             if args[1:] == ["login", "--status"]:
                 return 0, "signed in", ""
             if args[1:] == ["usage", "--json"] and args[0] == worker.AGY_BIN:
-                return 0, json.dumps({
-                    "groups": [
-                        {"name": "Gemini Models", "buckets": [
-                            {"name": "Weekly Limit Remaining", "remaining_fraction": 0.81},
-                            {"name": "Five Hour Limit Remaining", "remaining_fraction": 0.99},
-                        ]},
-                        {"name": "Claude and GPT models", "buckets": [
-                            {"name": "Weekly Limit Remaining", "remaining_fraction": 0},
-                        ]},
-                    ]
-                }), ""
+                return 0, json.dumps(self.nested_usage(0.81, 0.99, 0)), ""
             if args[1:3] == ["sessions", "delete"]:
                 return 0, "", ""
             if args[1:4] == ["conversations", "clean", "--yes"]:
@@ -133,17 +123,57 @@ class WorkerMockTests(unittest.TestCase):
         with self.assertRaises(worker.PendingRetry):
             worker.call_model("nvidia:nvidia/nemotron-3.5-lightning-30b-a3b", "prompt")
 
+    def nested_usage(self, gemini_weekly, gemini_5h, claude_weekly, gemini_disabled=False):
+        gemini_weekly_bucket = {
+            "id": "gemini-weekly",
+            "name": "Weekly Limit Remaining",
+            "remaining_fraction": gemini_weekly,
+        }
+        if gemini_disabled:
+            gemini_weekly_bucket["disabled"] = True
+        return {
+            "groups": [
+                {
+                    "name": "Gemini Models",
+                    "buckets": [
+                        gemini_weekly_bucket,
+                        {
+                            "id": "gemini-5h",
+                            "name": "Five Hour Limit Remaining",
+                            "remaining_fraction": gemini_5h,
+                        },
+                    ],
+                },
+                {
+                    "name": "Claude and GPT models",
+                    "buckets": [
+                        {
+                            "id": "claude-weekly",
+                            "name": "Weekly Limit Remaining",
+                            "remaining_fraction": claude_weekly,
+                        },
+                    ],
+                },
+            ]
+        }
+
+    def test_nested_gemini_quota_uses_group_and_bucket_ids(self):
+        exhausted = self.nested_usage(0, 0, 0.4)
+        available = self.nested_usage(0.81, 0.99, 0)
+        disabled = self.nested_usage(0, 0.99, 0, gemini_disabled=True)
+        self.assertTrue(worker.gemini_quota_exhausted(exhausted))
+        self.assertFalse(worker.gemini_quota_exhausted(available))
+        self.assertFalse(worker.gemini_quota_exhausted(disabled))
+        names = [entry["name"] for entry in worker.walk_quota(exhausted)]
+        self.assertIn("Weekly Limit Remaining", names)
+        self.assertTrue(any(entry["group_name"] == "Gemini Models" for entry in worker.walk_quota(exhausted)))
+
     def test_quota_exhaustion_leaves_the_call_pending(self):
         def fake_cli(args, **kwargs):
             if args[1:] == ["login", "--status"]:
                 return 0, "signed in", ""
             if args[1:] == ["usage", "--json"]:
-                return 0, json.dumps({
-                    "groups": [
-                        {"name": "Gemini Models", "remaining_fraction": 0},
-                        {"name": "Claude and GPT models", "remaining_fraction": 0.5},
-                    ]
-                }), ""
+                return 0, json.dumps(self.nested_usage(0, 0.2, 0.5)), ""
             raise AssertionError("model CLI should not run after quota exhaustion")
 
         with mock.patch.object(worker, "run_cli", side_effect=fake_cli):
@@ -286,11 +316,43 @@ class WorkerMockTests(unittest.TestCase):
         self.assertEqual(outcome["later_plagiarism"]["method"].startswith("OpenAlex title search"), True)
         self.assertEqual(submitted["payload"]["recheck_id"], 3)
 
-    def test_missing_pdftotext_fails_clearly(self):
-        with mock.patch.object(worker.shutil, "which", return_value=None):
+    def test_missing_pdf_extractors_fail_clearly(self):
+        with mock.patch.object(worker.shutil, "which", return_value=None), \
+             mock.patch.object(worker, "load_pymupdf", return_value=None):
             with self.assertRaises(RuntimeError) as raised:
                 worker.pdf_to_text(b"%PDF-fake")
-        self.assertIn("pdftotext is not installed", str(raised.exception))
+        self.assertIn("pdftotext or PyMuPDF", str(raised.exception))
+
+    def test_pymupdf_extracts_hungarian_text_when_pdftotext_is_missing(self):
+        module = worker.load_pymupdf()
+        if module is None:
+            self.skipTest("PyMuPDF is not installed in this test environment")
+        font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+        if not os.path.exists(font_path):
+            self.skipTest("A Unicode font is required to build the Hungarian test PDF")
+        document = module.open()
+        page = document.new_page()
+        page.insert_font(fontname="hung", fontfile=font_path)
+        page.insert_text((72, 72), "Árvíztűrő tükörfúrógép ő ű", fontname="hung")
+        data = document.tobytes()
+        document.close()
+        with mock.patch.object(worker.shutil, "which", return_value=None):
+            text = worker.pdf_to_text(data)
+        self.assertIn("ő", text)
+        self.assertIn("ű", text)
+
+    def test_pdftotext_is_used_when_it_is_installed(self):
+        calls = []
+
+        def fake_run(args, **kwargs):
+            calls.append(args)
+            return mock.Mock(stdout=("Extracted paper text that is long enough.".encode("utf-8")))
+
+        with mock.patch.object(worker.shutil, "which", return_value="/usr/bin/pdftotext"), \
+             mock.patch.object(worker.subprocess, "run", side_effect=fake_run):
+            text = worker.pdf_to_text(b"%PDF-fake")
+        self.assertIn("Extracted paper text", text)
+        self.assertEqual(calls[0][0], "pdftotext")
 
     def test_cleanup_removes_only_this_call_leftovers(self):
         home = tempfile.mkdtemp(prefix="repozitorium-home-")

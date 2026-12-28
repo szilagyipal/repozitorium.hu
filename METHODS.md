@@ -39,7 +39,7 @@ Scholarly metadata comes from OpenAlex, with Crossref as a fallback. Open-access
 ### Screening process
 
 1. The worker lists queued jobs and downloads each private PDF through the screening API.
-2. It extracts text with `pdftotext` and collects references from the PDF or from the references supplied by the author, using the longer list.
+2. It extracts text with `pdftotext` when that command is available, otherwise with PyMuPDF, and collects references from the PDF or from the references supplied by the author, using the longer list.
 3. It resolves each reference by DOI, arXiv ID, or title search, and records existence, match warnings, retractions, and corrections.
 4. It obtains a permitted copy when one is available. A cited work without a permitted copy is marked unchecked, not invalid.
 5. It sends the paper text and the evidence to the first two models and submits each model's scores and findings.
