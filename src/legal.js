@@ -30,18 +30,43 @@ function escapeHtml(value) {
     .replaceAll('"', '&quot;');
 }
 
+function leadingIndent(line) {
+  const match = String(line).match(/^[ \t]*/);
+  return match[0].replaceAll('\t', '  ').length;
+}
+
+function listMarker(line) {
+  const match = String(line).match(/^([ \t]*)([-*]|\d+\.)[ \t]+(.*)$/);
+  if (!match) return null;
+  return {
+    indent: match[1].replaceAll('\t', '  ').length,
+    ordered: /^\d+\.$/.test(match[2]),
+    text: match[3],
+  };
+}
+
+function isTableSeparator(line) {
+  return /^\s*\|?(\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$/.test(line);
+}
+
+function isTableRow(line) {
+  const trimmed = String(line).trim();
+  return trimmed.includes('|') && !isTableSeparator(trimmed);
+}
+
+function splitTableRow(line) {
+  let text = String(line).trim();
+  if (text.startsWith('|')) text = text.slice(1);
+  if (text.endsWith('|')) text = text.slice(0, -1);
+  return text.split('|').map((cell) => cell.trim());
+}
+
 function renderMarkdown(markdown) {
   const lines = String(markdown).replaceAll('\r\n', '\n').split('\n');
   const html = [];
-  let inList = false;
+  const listStack = [];
   let inQuote = false;
 
-  function closeList() {
-    if (inList) {
-      html.push('</ul>');
-      inList = false;
-    }
-  }
   function closeQuote() {
     if (inQuote) {
       html.push('</blockquote>');
@@ -49,45 +74,108 @@ function renderMarkdown(markdown) {
     }
   }
 
-  for (const raw of lines) {
+  function closeLists(minIndent = -1) {
+    while (listStack.length && listStack[listStack.length - 1].indent > minIndent) {
+      const top = listStack.pop();
+      if (top.openItem) html.push('</li>');
+      html.push(top.ordered ? '</ol>' : '</ul>');
+    }
+  }
+
+  function openList(ordered, indent) {
+    html.push(ordered ? '<ol>' : '<ul>');
+    listStack.push({ ordered, indent, openItem: false });
+  }
+
+  function renderListItem(marker) {
+    closeQuote();
+    closeLists(marker.indent);
+    const current = listStack[listStack.length - 1];
+    if (!current || current.indent < marker.indent) {
+      openList(marker.ordered, marker.indent);
+    } else if (current.ordered !== marker.ordered) {
+      if (current.openItem) html.push('</li>');
+      html.push(current.ordered ? '</ol>' : '</ul>');
+      listStack.pop();
+      openList(marker.ordered, marker.indent);
+    } else if (current.openItem) {
+      html.push('</li>');
+      current.openItem = false;
+    }
+    html.push(`<li>${inline(marker.text)}`);
+    listStack[listStack.length - 1].openItem = true;
+  }
+
+  function renderTable(start) {
+    const header = splitTableRow(lines[start]);
+    const rows = [];
+    let index = start + 2;
+    while (index < lines.length && isTableRow(lines[index]) && lines[index].trim()) {
+      rows.push(splitTableRow(lines[index]));
+      index += 1;
+    }
+    html.push('<div class="legal-table-wrap" tabindex="0">');
+    html.push('<table>');
+    html.push('<thead><tr>');
+    for (const cell of header) html.push(`<th>${inline(cell)}</th>`);
+    html.push('</tr></thead>');
+    html.push('<tbody>');
+    for (const row of rows) {
+      html.push('<tr>');
+      for (let cellIndex = 0; cellIndex < header.length; cellIndex += 1) {
+        html.push(`<td>${inline(row[cellIndex] || '')}</td>`);
+      }
+      html.push('</tr>');
+    }
+    html.push('</tbody></table></div>');
+    return index;
+  }
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const raw = lines[index];
     const line = raw.trimEnd();
     if (!line.trim()) {
-      closeList();
+      closeLists();
       closeQuote();
       continue;
     }
-    if (line.startsWith('> ')) {
-      closeList();
+    const next = index + 1 < lines.length ? lines[index + 1].trimEnd() : '';
+    if (isTableRow(line) && isTableSeparator(next)) {
+      closeLists();
+      closeQuote();
+      index = renderTable(index) - 1;
+      continue;
+    }
+    const quote = line.match(/^[ \t]*>[ \t]?(.*)$/);
+    if (quote && leadingIndent(line) === 0) {
+      closeLists();
       if (!inQuote) {
         html.push('<blockquote>');
         inQuote = true;
       }
-      html.push(`<p>${inline(line.slice(2))}</p>`);
+      html.push(`<p>${inline(quote[1])}</p>`);
       continue;
     }
     closeQuote();
     if (line.startsWith('# ')) {
-      closeList();
+      closeLists();
       html.push(`<h1>${inline(line.slice(2))}</h1>`);
       continue;
     }
     if (line.startsWith('## ')) {
-      closeList();
+      closeLists();
       html.push(`<h2>${inline(line.slice(3))}</h2>`);
       continue;
     }
-    if (line.startsWith('- ')) {
-      if (!inList) {
-        html.push('<ul>');
-        inList = true;
-      }
-      html.push(`<li>${inline(line.slice(2))}</li>`);
+    const marker = listMarker(line);
+    if (marker) {
+      renderListItem(marker);
       continue;
     }
-    closeList();
-    html.push(`<p>${inline(line)}</p>`);
+    closeLists();
+    html.push(`<p>${inline(line.trim())}</p>`);
   }
-  closeList();
+  closeLists();
   closeQuote();
   return html.join('\n');
 }

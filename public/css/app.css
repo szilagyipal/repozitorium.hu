@@ -413,7 +413,53 @@ button.primary:hover, .button:hover { background: var(--color-accent-hover); }
   margin: var(--space-150) var(--space-0) var(--space-0);
 }
 
-.legal { max-width: var(--measure); }
+.legal { max-width: var(--content); }
+
+.legal p,
+.legal li,
+.legal blockquote,
+.legal h1,
+.legal h2 {
+  max-width: var(--measure);
+}
+
+.legal ul,
+.legal ol {
+  margin: var(--space-0) var(--space-0) var(--space-200);
+  padding-inline-start: var(--space-300);
+}
+
+.legal li + li { margin-block-start: var(--space-100); }
+
+.legal li > ul,
+.legal li > ol {
+  margin-block: var(--space-100) var(--space-0);
+}
+
+.legal-table-wrap {
+  overflow-x: auto;
+  margin: var(--space-0) var(--space-0) var(--space-300);
+  max-width: 100%;
+}
+
+.legal table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.legal th,
+.legal td {
+  border: 0.0625rem solid var(--color-line);
+  padding: var(--space-150) var(--space-200);
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+
+.legal th {
+  font-weight: 600;
+  background: #f7f7f7;
+}
 
 .visually-hidden {
   position: absolute;
@@ -421,6 +467,13 @@ button.primary:hover, .button:hover { background: var(--color-accent-hover); }
   height: 0.0625rem;
   overflow: hidden;
   clip: rect(0 0 0 0);
+}
+
+@media (max-width: 37.49rem) {
+  .legal th,
+  .legal td {
+    padding: var(--space-100) var(--space-150);
+  }
 }
 
 @media (min-width: 37.5rem) {

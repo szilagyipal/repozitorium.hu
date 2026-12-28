@@ -77,7 +77,7 @@ These CLIs share storage with personal use. The worker does not rewrite `~/.grok
 
 ## Mac mini schedule
 
-When Pal asks to schedule the worker, copy the example plist to `~/Library/LaunchAgents/`, replace the repository path and token, then load it with `launchctl`. The example starts `/usr/bin/python3`, which is the Mac mini system Python that can load PyMuPDF. Before loading the job, confirm that interpreter with `/usr/bin/python3 -c "import fitz"`. If a different Python is required, change `ProgramArguments` to that interpreter. Do not install this on the GoDaddy account.
+When Pal asks to schedule the worker, copy the example plist to `~/Library/LaunchAgents/`, replace the token, then load it with `launchctl`. The example uses the Mac mini repository path `/Users/szilagyipal/repozitorium.hu` and starts `/usr/bin/python3`, which is the system Python that can load PyMuPDF. Before loading the job, confirm that interpreter with `/usr/bin/python3 -c "import fitz"`. If a different Python is required, change `ProgramArguments` to that interpreter. Do not install this on the GoDaddy account.
 
 ## What it does
 
