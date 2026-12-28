@@ -107,4 +107,150 @@ function scoreTable(locale, result) {
   <p class="meta">${escapeHtml(t(locale, 'scoreNote'))}</p>`;
 }
 
-module.exports = { layout, paperRow, paperList, scoreTable, statusLabel, escapeHtml };
+function parseFindings(value) {
+  if (value == null || value === '') return {};
+  if (typeof value === 'object' && !Array.isArray(value)) return value;
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+function textOrEmpty(value) {
+  if (value == null) return '';
+  return String(value).trim();
+}
+
+function doiHref(doi) {
+  const raw = textOrEmpty(doi);
+  if (!raw) return '';
+  const stripped = raw.replace(/^https?:\/\/(dx\.)?doi\.org\//i, '');
+  if (!/^10\.\d{4,9}\/\S+$/i.test(stripped)) return '';
+  return `https://doi.org/${stripped}`;
+}
+
+function citationStatusKey(citation) {
+  if (citation && (citation.retracted === true || citation.retracted === 1 || citation.retracted === '1')) {
+    return 'retracted';
+  }
+  const status = String((citation && citation.status) || '')
+    .trim()
+    .toLowerCase();
+  switch (status) {
+    case 'checked':
+    case 'verified':
+      return 'verified';
+    case 'unchecked':
+      return 'unchecked';
+    case 'problem':
+    case 'invalid':
+      return 'invalid';
+    case 'retracted':
+      return 'retracted';
+    case '':
+      return '';
+    default:
+      return status;
+  }
+}
+
+function citationStatusLabel(locale, citation) {
+  const key = citationStatusKey(citation);
+  switch (key) {
+    case 'verified':
+      return t(locale, 'citationStatusVerified');
+    case 'unchecked':
+      return t(locale, 'citationStatusUnchecked');
+    case 'invalid':
+      return t(locale, 'citationStatusInvalid');
+    case 'retracted':
+      return t(locale, 'citationStatusRetracted');
+    case '':
+      return '';
+    default:
+      return key;
+  }
+}
+
+function citationItem(locale, citation, index) {
+  const item = citation && typeof citation === 'object' ? citation : {};
+  const number = item.n != null && item.n !== '' ? item.n : index + 1;
+  const reference = textOrEmpty(item.reference);
+  const status = citationStatusLabel(locale, item);
+  const href = doiHref(item.doi);
+  const doiText = textOrEmpty(item.doi);
+  const reason = textOrEmpty(item.reason);
+  const modelNote = textOrEmpty(item.model_note) || textOrEmpty(item.note);
+  const badge = status
+    ? `<span class="status-badge status-${escapeHtml(citationStatusKey(item) || 'unknown')}">${escapeHtml(status)}</span>`
+    : '';
+  const doiHtml = href
+    ? `<p>${escapeHtml(t(locale, 'doiLabel'))}: <a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(doiText || href)}</a></p>`
+    : doiText
+      ? `<p>${escapeHtml(t(locale, 'doiLabel'))}: ${escapeHtml(doiText)}</p>`
+      : '';
+  return `<li class="citation-item">
+    <p>${badge}${badge ? ' ' : ''}<span class="citation-n">${escapeHtml(number)}.</span> ${escapeHtml(reference)}</p>
+    ${doiHtml}
+    ${reason ? `<p>${escapeHtml(t(locale, 'citationReason'))}: ${escapeHtml(reason)}</p>` : ''}
+    ${modelNote ? `<p>${escapeHtml(t(locale, 'citationModelNote'))}: ${escapeHtml(modelNote)}</p>` : ''}
+  </li>`;
+}
+
+function modelAnalysis(locale, run) {
+  const item = run && typeof run === 'object' ? run : {};
+  const findings = parseFindings(item.findings_json);
+  const summary = textOrEmpty(findings.summary);
+  const originalityNote = textOrEmpty(findings.originality_note);
+  const methodologyNote = textOrEmpty(findings.methodology_note);
+  const concerns = Array.isArray(findings.concerns) ? findings.concerns.map(textOrEmpty).filter(Boolean) : [];
+  const citations = Array.isArray(findings.citations) ? findings.citations : [];
+  const scores = `${escapeHtml(t(locale, 'scoreCitation'))}: ${escapeHtml(item.citation_accuracy)} · ${escapeHtml(t(locale, 'scoreOriginality'))}: ${escapeHtml(item.originality)} · ${escapeHtml(t(locale, 'scoreMethodology'))}: ${escapeHtml(item.methodology)}`;
+  return `<article class="model-analysis">
+    <h3>${escapeHtml(item.model_name || '')}</h3>
+    <p class="meta">${scores}</p>
+    ${summary ? `<h4>${escapeHtml(t(locale, 'analysisSummary'))}</h4><p>${escapeHtml(summary)}</p>` : ''}
+    ${originalityNote ? `<h4>${escapeHtml(t(locale, 'analysisOriginalityNote'))}</h4><p>${escapeHtml(originalityNote)}</p>` : ''}
+    ${methodologyNote ? `<h4>${escapeHtml(t(locale, 'analysisMethodologyNote'))}</h4><p>${escapeHtml(methodologyNote)}</p>` : ''}
+    ${
+      concerns.length
+        ? `<h4>${escapeHtml(t(locale, 'analysisConcerns'))}</h4><ul class="concern-list">${concerns
+            .map((concern) => `<li>${escapeHtml(concern)}</li>`)
+            .join('')}</ul>`
+        : ''
+    }
+    ${
+      citations.length
+        ? `<details class="citation-breakdown">
+            <summary>${escapeHtml(t(locale, 'analysisCitations'))}</summary>
+            <ol>${citations.map((citation, index) => citationItem(locale, citation, index)).join('')}</ol>
+          </details>`
+        : ''
+    }
+  </article>`;
+}
+
+function detailedAnalysis(locale, runs) {
+  if (!runs || !runs.length) return '';
+  return `<section class="author-analysis">
+    <h2>${escapeHtml(t(locale, 'detailedAnalysisTitle'))}</h2>
+    <p class="meta">${escapeHtml(t(locale, 'detailedAnalysisNote'))}</p>
+    ${runs.map((run) => modelAnalysis(locale, run)).join('')}
+  </section>`;
+}
+
+module.exports = {
+  layout,
+  paperRow,
+  paperList,
+  scoreTable,
+  statusLabel,
+  escapeHtml,
+  parseFindings,
+  detailedAnalysis,
+};
