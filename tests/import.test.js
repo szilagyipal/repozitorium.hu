@@ -6,7 +6,7 @@ const { createApp } = require('../src/app');
 const { closePool, query } = require('../src/db');
 const { loadConfig } = require('../src/config');
 const { minimalPdf } = require('../scripts/pdf');
-const { parseHtmlPublication, extractDoi, normalizeInputUrl } = require('../src/import-publications');
+const { parseHtmlPublication, extractDoi, normalizeInputUrl, discoverPublications } = require('../src/import-publications');
 const { SafeFetchError } = require('../src/safe-fetch');
 
 function cookieJar() {
@@ -213,5 +213,61 @@ describe('publication import', () => {
     assert.equal(blocked.status, 302);
     const again = await (await request(author.jar, '/submit/import')).text();
     assert.match(again, /nem engedélyezett|not allowed/);
+  });
+});
+
+const PLWP_LANDING_HTML = `<!DOCTYPE html>
+<html lang="hu-hu">
+  <head>
+    <meta name="author" content="Super User">
+    <meta name="description" content="Pál Szilágyi asks whether a non-human corporation run by AI agents could be held liable for antitrust infringements under EU competition law: a quick take.">
+    <title>Pál Szilágyi: The human factor in EU competition law: The liability of non-human companies for antitrust infringements – a quick take. Nr. 2026/6.</title>
+  </head>
+  <body>
+    <article>
+      <meta property="author" content="Super User">
+      <meta property="datePublished" content="2026-06-14T16:17:03+00:00">
+      <h1>Pál Szilágyi: The human factor in EU competition law: The liability of non-human companies for antitrust infringements – a quick take. Nr. 2026/6.</h1>
+      <p><a href="/images/2026/PLWP-2026-06_Szilagyi.pdf">The original working paper is available for download here</a> or <a href="https://papers.ssrn.com/sol3/papers.cfm?abstract_id=6939178">at SSRN. (version 14 June 2026)</a></p>
+      <p><a href="/images/2026/PLWP-2026-06_v2_Szilagyi.pdf">The updated version of the working paper is available for download here. (version 8 July 2026)</a></p>
+      <p>Szilágyi, Pál: The human factor in EU competition law: The liability of non-human companies for antitrust infringements – a quick take. Pázmány Law Working Papers 2026/6.</p>
+      <p>Download citation: <a href="/images/citations/2026/PLWP_2026-06_Szilagyi.ris">RIS</a> | <a href="/images/citations/2026/PLWP_2026-06_Szilagyi.enw">EndNote</a> | <a href="/images/citations/2026/PLWP_2026-06_Szilagyi.bib">BibTeX</a> | <a href="/images/citations/2026/PLWP_2026-06_Szilagyi.txt">TXT</a></p>
+    </article>
+  </body>
+</html>`;
+
+describe('plwp.eu working paper landing pages', () => {
+  const pageUrl = 'https://plwp.eu/legfrissebb/310-2026-06';
+
+  it('extracts a clean title, author, year, and the updated PDF', () => {
+    const parsed = parseHtmlPublication(PLWP_LANDING_HTML, pageUrl);
+    assert.equal(
+      parsed.title,
+      'The human factor in EU competition law: The liability of non-human companies for antitrust infringements – a quick take'
+    );
+    assert.deepEqual(parsed.authors, ['Pál Szilágyi']);
+    assert.equal(parsed.year, '2026');
+    assert.match(parsed.abstract, /non-human corporation/);
+    assert.equal(parsed.pdfUrl, 'https://plwp.eu/images/2026/PLWP-2026-06_v2_Szilagyi.pdf');
+    assert.equal(parsed.landingUrl, pageUrl);
+  });
+
+  it('discovers one publication from a versioned working-paper landing page', async () => {
+    const result = await discoverPublications(pageUrl, {
+      maxPdfBytes: 25 * 1024 * 1024,
+      async fetchUrl(url) {
+        return {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+          buffer: Buffer.from(PLWP_LANDING_HTML),
+          contentType: 'text/html',
+          finalUrl: url,
+        };
+      },
+    });
+    assert.equal(result.kind, 'single');
+    assert.equal(result.candidates.length, 1);
+    assert.equal(result.candidates[0].authors[0], 'Pál Szilágyi');
+    assert.equal(result.candidates[0].pdfUrl, 'https://plwp.eu/images/2026/PLWP-2026-06_v2_Szilagyi.pdf');
   });
 });

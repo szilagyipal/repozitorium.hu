@@ -66,6 +66,94 @@ function unique(list) {
   return [...new Set(list.filter(Boolean))];
 }
 
+function usableAuthor(name) {
+  const value = String(name || '').trim();
+  if (!value) return '';
+  if (/^(super user|admin|administrator|joomla|unknown|webmaster)$/i.test(value)) return '';
+  return value;
+}
+
+function looksLikePersonName(value) {
+  const parts = String(value || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length < 2 || parts.length > 6) return false;
+  return parts.every((part) => /^[\p{L}][\p{L}.'’-]*$/u.test(part));
+}
+
+function splitAuthorTitle(rawTitle) {
+  const value = String(rawTitle || '').trim();
+  const match = value.match(/^([^:]{2,80}):\s+(.+)$/);
+  if (!match) return { author: '', title: value };
+  const author = match[1].trim();
+  if (!looksLikePersonName(author)) return { author: '', title: value };
+  return { author, title: match[2].trim() };
+}
+
+function cleanPublicationTitle(rawTitle) {
+  return String(rawTitle || '')
+    .replace(/\s+Nr\.\s*\d{4}\/\d+\.?$/i, '')
+    .replace(/\.$/, '')
+    .trim();
+}
+
+function authorFromCitation(html) {
+  const text = stripTags(html);
+  const match = text.match(/\b([A-ZÁÉÍÓÖŐÚÜŰ][\p{L}'’-]+),\s+([A-ZÁÉÍÓÖŐÚÜŰ][\p{L}'’-]+)\s*:/u);
+  if (!match) return '';
+  return usableAuthor(`${match[2]} ${match[1]}`);
+}
+
+function pdfVersionScore(url) {
+  let name = String(url || '');
+  try {
+    name = decodeURIComponent(new URL(url).pathname);
+  } catch {
+    // Keep the raw value when the URL cannot be parsed.
+  }
+  const lower = name.toLowerCase();
+  const version = lower.match(/(?:^|[_\-.])v(\d+)(?:[_\-.]|$)/);
+  if (version) return 100 + Number(version[1]);
+  if (/updated|revised|final/.test(lower)) return 50;
+  return 0;
+}
+
+function preferPdfUrl(urls) {
+  const list = unique(urls);
+  if (!list.length) return '';
+  return [...list].sort((left, right) => {
+    const score = pdfVersionScore(right) - pdfVersionScore(left);
+    if (score) return score;
+    return list.indexOf(right) - list.indexOf(left);
+  })[0];
+}
+
+function pdfWorkKey(url) {
+  let name = String(url || '');
+  try {
+    name = decodeURIComponent(new URL(url).pathname);
+  } catch {
+    // Keep the raw value when the URL cannot be parsed.
+  }
+  const file = name.split('/').filter(Boolean).pop() || name;
+  return file
+    .replace(/\.pdf$/i, '')
+    .replace(/(?:^|[_\-.])v\d+(?=[_\-.]|$)/gi, '')
+    .replace(/[_-]+/g, '_')
+    .toLowerCase();
+}
+
+function looksLikeArticlePage(html) {
+  const source = String(html || '');
+  return (
+    /<article\b/i.test(source) ||
+    /citation_title/i.test(source) ||
+    /property=["']og:type["'][^>]*content=["']article["']/i.test(source) ||
+    /<meta\b[^>]*property=["']og:type["'][^>]*content=["']article["']/i.test(source)
+  );
+}
+
 function emptyCandidate(sourceUrl) {
   return {
     title: '',
@@ -82,12 +170,20 @@ function emptyCandidate(sourceUrl) {
 
 function parseHtmlPublication(html, pageUrl) {
   const candidate = emptyCandidate(pageUrl);
-  candidate.title =
+  const rawTitle =
     firstMeta(html, ['citation_title', 'dc.title', 'DC.title', 'og:title', 'twitter:title']) ||
     stripTags((String(html).match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '');
-  candidate.authors = unique([
-    ...metaValues(html, ['citation_author', 'dc.creator', 'DC.creator', 'author']),
-  ]);
+  const split = splitAuthorTitle(rawTitle);
+  candidate.title = cleanPublicationTitle(split.title || rawTitle);
+  candidate.authors = unique(
+    [
+      ...metaValues(html, ['citation_author', 'dc.creator', 'DC.creator', 'author']),
+      split.author,
+      authorFromCitation(html),
+    ]
+      .map(usableAuthor)
+      .filter(Boolean)
+  );
   candidate.abstract = firstMeta(html, [
     'citation_abstract',
     'dc.description',
@@ -96,14 +192,23 @@ function parseHtmlPublication(html, pageUrl) {
     'description',
   ]);
   candidate.year = yearFrom(
-    firstMeta(html, ['citation_publication_date', 'citation_date', 'dc.date', 'DC.date', 'article:published_time'])
+    firstMeta(html, [
+      'citation_publication_date',
+      'citation_date',
+      'dc.date',
+      'DC.date',
+      'article:published_time',
+      'datePublished',
+    ]) ||
+      rawTitle ||
+      pageUrl
   );
   candidate.doi = extractDoi(
     firstMeta(html, ['citation_doi', 'dc.identifier', 'DC.identifier', 'bepress_citation_doi']) || html
   );
   candidate.keywords = unique(metaValues(html, ['citation_keywords', 'dc.subject', 'keywords'])).join(', ');
   const pdfMeta = firstMeta(html, ['citation_pdf_url', 'wkhealth_pdf_url']);
-  candidate.pdfUrl = pdfMeta || findPdfLinks(html, pageUrl)[0] || '';
+  candidate.pdfUrl = pdfMeta || preferPdfUrl(findPdfLinks(html, pageUrl));
   candidate.landingUrl = pageUrl;
   return candidate;
 }
@@ -189,9 +294,10 @@ function isMtmtUrl(url) {
 
 function isProfileLike(url, html) {
   if (isOrcidUrl(url) || isMtmtUrl(url)) return true;
-  const pdfCount = findPdfLinks(html, url).length;
-  const doiCount = (String(html).match(/doi\.org\/10\./gi) || []).length;
-  return pdfCount + doiCount >= 2;
+  const pdfWorks = unique(findPdfLinks(html, url).map(pdfWorkKey)).length;
+  const doiCount = unique(String(html).match(/doi\.org\/10\.[^\s"'<>]+/gi) || []).length;
+  if (looksLikeArticlePage(html) && pdfWorks <= 1 && doiCount <= 1) return false;
+  return pdfWorks + doiCount >= 2;
 }
 
 async function fetchJson(fetcher, url, headers = {}) {
@@ -434,6 +540,8 @@ module.exports = {
   materializeCandidate,
   parseHtmlPublication,
   findCandidateLinks,
+  findPdfLinks,
+  preferPdfUrl,
   extractDoi,
   extractOrcid,
   normalizeInputUrl,

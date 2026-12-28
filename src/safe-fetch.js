@@ -145,10 +145,43 @@ async function resolvePublicAddresses(hostname, lookup) {
   return addresses;
 }
 
+function createPinnedLookup(addresses) {
+  const records = (Array.isArray(addresses) ? addresses : [addresses])
+    .filter(Boolean)
+    .map((address) => ({ address: String(address), family: net.isIP(address) }));
+  return function pinnedLookup(_hostname, options, callback) {
+    if (typeof options === 'function') {
+      callback = options;
+      options = {};
+    } else if (typeof options === 'number') {
+      options = { family: options };
+    }
+    const opts = options || {};
+    if (!records.length || records.some((entry) => !entry.family || isBlockedIp(entry.address))) {
+      const err = new Error('The address is not allowed');
+      err.code = 'blocked_address';
+      callback(err);
+      return;
+    }
+    const wantedFamily = opts.family === 4 || opts.family === 6 ? opts.family : 0;
+    const matched = wantedFamily ? records.filter((entry) => entry.family === wantedFamily) : records;
+    const usable = matched.length ? matched : records;
+    // Node.js 20+ Happy Eyeballs / autoSelectFamily calls custom lookup with
+    // `{ all: true }` and expects `callback(null, [{ address, family }, ...])`.
+    if (opts.all) {
+      callback(
+        null,
+        usable.map((entry) => ({ address: entry.address, family: entry.family }))
+      );
+      return;
+    }
+    callback(null, usable[0].address, usable[0].family);
+  };
+}
+
 function requestOnce({ url, addresses, timeoutMs, maxBytes, headers }) {
   const parsed = parseHttpUrl(url);
   const lib = parsed.protocol === 'https:' ? https : http;
-  const pinned = addresses[0];
   return new Promise((resolve, reject) => {
     const req = lib.request(
       {
@@ -163,9 +196,7 @@ function requestOnce({ url, addresses, timeoutMs, maxBytes, headers }) {
           accept: '*/*',
           ...headers,
         },
-        lookup: (_hostname, _options, callback) => {
-          callback(null, pinned, net.isIP(pinned));
-        },
+        lookup: createPinnedLookup(addresses),
         timeout: timeoutMs,
       },
       (res) => {
@@ -254,6 +285,7 @@ module.exports = {
   isBlockedIp,
   parseHttpUrl,
   resolvePublicAddresses,
+  createPinnedLookup,
   createSafeFetcher,
   DEFAULT_TIMEOUT_MS,
   DEFAULT_MAX_REDIRECTS,
