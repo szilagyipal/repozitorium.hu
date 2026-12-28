@@ -20,4 +20,6 @@ A repozitorium.hu tudományos tár. A kutatók regisztrálhatnak, tanulmányt k�
 
 A jóváhagyott tájékoztatónak ki kell térnie a kezelt adatokra, a jogalapokra, az AI-vizsgálatra, a közzétételre, a CC BY 4.0 licencre, a visszavonásra, a címzettekre, a harmadik országbeli adattovábbításra, a megőrzésre, a hozzájárulás visszavonására és az érintetti jogokra.
 
+A regisztrációkor adott adatvédelmi tudomásulvételről és a tanulmányonkénti beküldési nyilatkozatról a szolgáltatás olvasható másolatot küld e-mailben, és a nyilvántartást véglegesen megőrzi.
+
 A végleges, jóváhagyott szöveg nélkül a szolgáltatás nem nyitható meg.

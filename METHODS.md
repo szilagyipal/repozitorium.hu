@@ -17,6 +17,7 @@
 - Unpublished submissions are kept until the author deletes them.
 - When an author deletes their account, all of their unpublished submissions are deleted.
 - After publication, the paper is rechecked every three months for retractions, corrections, and later plagiarism of the paper, and the author is notified.
+- After publication, the paper is also re-screened every three months as new LLMs or other artificial intelligence and superintelligence models become available.
 
 ## Implemented worker
 
@@ -57,11 +58,14 @@ Every three months after publication, the worker can process due rechecks:
 3. Search OpenAlex for later works with a near-identical title.
 4. Post the outcome. The website schedules the next recheck and notifies the author.
 
+The decided rules also require re-screening every three months as new LLMs or other artificial intelligence and superintelligence models become available. The current worker still performs the retraction, correction, and later-copy checks above.
+
 ### Known limitations
 
 - There is no OCR for scanned PDFs. A PDF with no extractable text is not screened.
 - Later-plagiarism checks only find later works with a near-identical title. They do not compare full texts, and any candidate needs human review.
 - Only one worker should run at a time.
+- Quarterly re-screening with newly available LLMs or other artificial intelligence and superintelligence models is a decided rule and part of the author's consent. The current worker still performs the retraction, correction, and later-copy checks.
 
 ## Proposed procedure
 
@@ -76,7 +80,7 @@ This procedure is a proposal for review. Steps that restate a decided rule are m
 7. **Scores.** Decided: give citation accuracy, originality, and methodology each a score from 1 to 10. Combine the models' scores with the median for each category. For two values, the median is the average of the two. The overall score is the average of the three category scores.
 8. **Private report.** Give the author the four scores and the findings, including citations that could not be checked and why.
 9. **Author confirmation.** Publish the paper and the results only if the author confirms. If the author does not confirm, the paper and results stay unpublished.
-10. **Periodic recheck.** Every three months after publication, recheck for retractions, corrections, and later plagiarism of the paper, and notify the author.
+10. **Periodic recheck.** Every three months after publication, recheck for retractions, corrections, and later plagiarism of the paper, re-screen the paper as new LLMs or other artificial intelligence and superintelligence models become available, and notify the author.
 
 ## Limits to state with every result
 

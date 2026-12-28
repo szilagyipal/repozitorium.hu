@@ -24,7 +24,8 @@ This repository is the main hub for the website. The rules and methods of the pr
 - As part of the submission consent, authors expressly allow:
   - publication of the screening results;
   - upload of the paper to AI models for comparison and screening;
-  - use of uploaded papers by AI providers to train their models.
+  - use of uploaded papers by AI providers to train their models;
+  - regular three-month re-screening of the paper as new LLMs or other artificial intelligence and superintelligence models become available, in addition to rechecks for retractions, corrections, and later plagiarism.
 - A paper and its screening results become public only after the author has reviewed the private results and confirmed publication.
 - Authors are told that a Creative Commons Attribution 4.0 (CC BY 4.0) licence cannot be revoked for copies that readers have already downloaded.
 
@@ -49,6 +50,7 @@ This repository is the main hub for the website. The rules and methods of the pr
 ### After publication
 
 - Published papers are rechecked every three months for retractions, corrections, and later plagiarism of the paper.
+- Published papers are also re-screened every three months as new LLMs or other artificial intelligence and superintelligence models become available.
 - The author is notified of the outcome of these rechecks.
 - If an author withdraws a published paper, the paper and its results are removed, and a notice that the paper was withdrawn remains.
 
@@ -59,7 +61,8 @@ This repository is the main hub for the website. The rules and methods of the pr
 - Withdrawal notices are kept indefinitely.
 - When an author deletes their account, all of their unpublished submissions are deleted.
 - When an author deletes their account, they choose whether to keep or withdraw their published papers.
-- Consent records are deleted 5 years after the account is deleted or the related paper is deleted or withdrawn, whichever happens first. An anonymized account row is then removed when no remaining record needs it.
+- Registration privacy acknowledgements and per-paper submission declarations are kept permanently. They are not deleted by retention cleanup, account deletion, or paper withdrawal.
+- A readable copy of each registration privacy acknowledgement and each per-paper submission declaration is emailed to the user and archived.
 - Expired sessions and verification or other email links are deleted within 30 days after they expire.
 - Website application activity and audit records are deleted after 1 year.
 - Screening worker work files are deleted within 30 days after the screening or recheck. Only the worker's own run files are deleted.

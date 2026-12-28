@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS papers (
   academic_field VARCHAR(128) NOT NULL DEFAULT '',
   paper_language VARCHAR(32) NOT NULL DEFAULT '',
   doi VARCHAR(255) NOT NULL DEFAULT '',
+  publication_year VARCHAR(16) NOT NULL DEFAULT '',
   authors_json JSON NOT NULL,
   references_text TEXT NOT NULL,
   status VARCHAR(64) NOT NULL,
@@ -74,20 +75,44 @@ CREATE TABLE IF NOT EXISTS consent_records (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   user_id INT UNSIGNED NOT NULL,
   paper_id INT UNSIGNED NULL,
+  record_type VARCHAR(32) NOT NULL DEFAULT 'submission',
+  user_name VARCHAR(255) NOT NULL DEFAULT '',
+  user_email VARCHAR(255) NOT NULL DEFAULT '',
   privacy_notice_version VARCHAR(64) NOT NULL,
+  privacy_notice_date VARCHAR(32) NOT NULL DEFAULT '',
   consent_version VARCHAR(64) NOT NULL,
   acknowledged_privacy TINYINT(1) NOT NULL,
   consent_ai_screening TINYINT(1) NOT NULL,
   consent_publication_after_confirm TINYINT(1) NOT NULL,
   consent_ai_training TINYINT(1) NOT NULL,
+  consent_recheck TINYINT(1) NOT NULL DEFAULT 0,
   coauthors_agreed TINYINT(1) NOT NULL,
   locale CHAR(2) NOT NULL,
+  accepted_text MEDIUMTEXT NULL,
+  archive_basename VARCHAR(255) NOT NULL DEFAULT '',
+  archive_local_markdown VARCHAR(512) NOT NULL DEFAULT '',
+  archive_local_json VARCHAR(512) NOT NULL DEFAULT '',
+  archive_drive_markdown_id VARCHAR(128) NOT NULL DEFAULT '',
+  archive_drive_json_id VARCHAR(128) NOT NULL DEFAULT '',
   paper_closed_at DATETIME NULL,
   created_at DATETIME NOT NULL,
   KEY consent_user_id (user_id),
   KEY consent_paper_id (paper_id),
   CONSTRAINT consent_user_fk FOREIGN KEY (user_id) REFERENCES users (id),
   CONSTRAINT consent_paper_fk FOREIGN KEY (paper_id) REFERENCES papers (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS import_sessions (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  public_id VARCHAR(32) NOT NULL,
+  user_id INT UNSIGNED NOT NULL,
+  source_url VARCHAR(1024) NOT NULL,
+  kind VARCHAR(16) NOT NULL,
+  candidates_json JSON NOT NULL,
+  created_at DATETIME NOT NULL,
+  UNIQUE KEY import_sessions_public_id_unique (public_id),
+  KEY import_sessions_user_id (user_id),
+  CONSTRAINT import_sessions_user_fk FOREIGN KEY (user_id) REFERENCES users (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS screening_jobs (

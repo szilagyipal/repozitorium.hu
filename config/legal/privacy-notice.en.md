@@ -20,4 +20,6 @@ repozitorium.hu is an academic repository. Researchers can register, submit a pa
 
 The approved notice must cover the data processed, legal bases, AI screening, publication, the CC BY 4.0 licence, withdrawal, recipients, transfers outside the EEA, retention, withdrawal of consent, and data-subject rights.
 
+The service emails a readable copy of the registration privacy acknowledgement and of each per-paper submission declaration, and keeps those records permanently.
+
 The service must not open without the approved text.

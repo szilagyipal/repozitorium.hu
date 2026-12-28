@@ -49,6 +49,13 @@ describe('legal markdown renderer', () => {
     assert.match(html, /<p>\| not \| a table \|<\/p>/);
   });
 
+  it('renders markdown links and opens external links in a new tab', () => {
+    const html = renderMarkdown('See [DOI](https://doi.org/10.1000/xyz) and [home](/papers).');
+    assert.match(html, /<a href="https:\/\/doi.org\/10.1000\/xyz" target="_blank" rel="noopener noreferrer">DOI<\/a>/);
+    assert.match(html, /<a href="\/papers">home<\/a>/);
+    assert.doesNotMatch(html, /<a href="\/papers" target="_blank"/);
+  });
+
   it('escapes table cells and list text', () => {
     const html = renderMarkdown('| Name |\n| --- |\n| <img src=x onerror=alert(1)> |\n\n- <b>bold</b>');
     assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);

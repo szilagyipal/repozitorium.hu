@@ -30,6 +30,10 @@ const {
   mergeFindings,
 } = require('./screening');
 const { layout, paperList, scoreTable, statusLabel } = require('./html');
+const { anchor, linkifyEscaped } = require('./links');
+const { createSafeFetcher, SafeFetchError } = require('./safe-fetch');
+const { discoverPublications, materializeCandidate } = require('./import-publications');
+const { persistConsentRecord } = require('./consent-archive');
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -69,6 +73,8 @@ async function createApp(options = {}) {
   startRetentionSchedule();
   const mailer = createMailer(config);
   const storage = createStorage(config);
+  const fetcher = options.safeFetch || createSafeFetcher();
+  const driveArchive = options.driveArchive;
   const app = express();
 
   app.disable('x-powered-by');
@@ -378,8 +384,9 @@ async function createApp(options = {}) {
       }
       const result = await loadResult(paper.id);
       const example = paper.is_example ? `<p class="meta">${escapeHtml(t(req.locale, 'exampleBadge'))}</p>` : '';
+      const doiHref = paper.doi ? `https://doi.org/${paper.doi.replace(/^https?:\/\/doi.org\//, '')}` : '';
       const doi = paper.doi
-        ? `<div><dt>${escapeHtml(t(req.locale, 'doiLabel'))}</dt><dd><a href="https://doi.org/${escapeHtml(paper.doi.replace(/^https?:\/\/doi.org\//, ''))}">${escapeHtml(paper.doi)}</a></dd></div>`
+        ? `<div><dt>${escapeHtml(t(req.locale, 'doiLabel'))}</dt><dd>${anchor(doiHref, paper.doi)}</dd></div>`
         : '';
       const body = `
         <article class="paper-page">
@@ -393,15 +400,15 @@ async function createApp(options = {}) {
             <h2>${escapeHtml(t(req.locale, 'scoresTitle'))}</h2>
             ${scoreTable(req.locale, result)}
             <h2>${escapeHtml(t(req.locale, 'references'))}</h2>
-            <p>${escapeHtml(paper.references_text)}</p>
+            <p>${linkifyEscaped(escapeHtml(paper.references_text), config.appUrl)}</p>
           </div>
           <aside class="paper-side">
             <div class="actions">
-              <a class="button" href="/papers/${escapeHtml(paper.public_id)}/download">${escapeHtml(t(req.locale, 'download'))}</a>
-              <a class="button secondary" href="/papers/${escapeHtml(paper.public_id)}/file">${escapeHtml(t(req.locale, 'openPdf'))}</a>
+              ${anchor(`/papers/${paper.public_id}/download`, t(req.locale, 'download'), { className: 'button', newTab: true })}
+              ${anchor(`/papers/${paper.public_id}/file`, t(req.locale, 'openPdf'), { className: 'button secondary', newTab: true })}
             </div>
             <h2>${escapeHtml(t(req.locale, 'suggestedCitation'))}</h2>
-            <p>${escapeHtml(suggestedCitation(config, paper))}</p>
+            <p>${linkifyEscaped(escapeHtml(suggestedCitation(config, paper)), config.appUrl)}</p>
             <div class="actions">
               <a class="button secondary" href="/papers/${escapeHtml(paper.public_id)}/cite/endnote">${escapeHtml(t(req.locale, 'citeEndnote'))}</a>
               <a class="button secondary" href="/papers/${escapeHtml(paper.public_id)}/cite/bibtex">${escapeHtml(t(req.locale, 'citeBibtex'))}</a>
@@ -411,7 +418,7 @@ async function createApp(options = {}) {
               <div><dt>${escapeHtml(t(req.locale, 'authors'))}</dt><dd>${escapeHtml(authorList(paper).join(', '))}</dd></div>
               <div><dt>${escapeHtml(t(req.locale, 'field'))}</dt><dd>${escapeHtml(paper.academic_field)}</dd></div>
               <div><dt>${escapeHtml(t(req.locale, 'posted'))}</dt><dd>${escapeHtml(formatDate(paper.published_at))}</dd></div>
-              <div><dt>${escapeHtml(t(req.locale, 'licenseLabel'))}</dt><dd>CC BY 4.0</dd></div>
+              <div><dt>${escapeHtml(t(req.locale, 'licenseLabel'))}</dt><dd>${anchor('https://creativecommons.org/licenses/by/4.0/', t(req.locale, 'licenseLink'))}</dd></div>
               ${doi}
             </dl>
           </aside>
@@ -498,10 +505,10 @@ async function createApp(options = {}) {
         ? `<p>${escapeHtml(author.email)}</p>`
         : `<p>${escapeHtml(t(req.locale, 'emailHidden'))}</p>`;
       const orcid = author.orcid
-        ? `<p>ORCID: <a href="https://orcid.org/${escapeHtml(author.orcid)}">${escapeHtml(author.orcid)}</a></p>`
+        ? `<p>ORCID: ${anchor(`https://orcid.org/${author.orcid}`, author.orcid)}</p>`
         : '';
       const mtmt = author.mtmt_id
-        ? `<p>MTMT: ${escapeHtml(author.mtmt_id)}${author.mtmt_url ? ` — <a href="${escapeHtml(author.mtmt_url)}">${escapeHtml(author.mtmt_url)}</a>` : ''}</p>`
+        ? `<p>MTMT: ${escapeHtml(author.mtmt_id)}${author.mtmt_url ? ` — ${anchor(author.mtmt_url, author.mtmt_url)}` : ''}</p>`
         : '';
       const body = `
         <article>
@@ -546,6 +553,8 @@ async function createApp(options = {}) {
         <div class="field"><label for="email">${escapeHtml(t(req.locale, 'email'))}</label><input id="email" type="email" name="email" autocomplete="email" required></div>
         <div class="field"><label for="password">${escapeHtml(t(req.locale, 'password'))}</label><input id="password" type="password" name="password" minlength="10" autocomplete="new-password" required aria-describedby="password-hint"></div>
         <p class="hint" id="password-hint">${escapeHtml(t(req.locale, 'passwordHint'))}</p>
+        <p><a href="/privacy">${escapeHtml(t(req.locale, 'readPrivacy'))}</a></p>
+        <label class="check"><input type="checkbox" name="ack_privacy" value="1" required> ${escapeHtml(t(req.locale, 'privacyAckRegister'))}</label>
         <button class="primary" type="submit">${escapeHtml(t(req.locale, 'createAccount'))}</button>
       </form>
       <p><a href="/login">${escapeHtml(t(req.locale, 'haveAccount'))}</a></p>`;
@@ -565,6 +574,10 @@ async function createApp(options = {}) {
         setFlash(res, t(req.locale, 'weakPassword'));
         return res.redirect('/register');
       }
+      if (req.body.ack_privacy !== '1') {
+        setFlash(res, t(req.locale, 'privacyRequired'));
+        return res.redirect('/register');
+      }
       const existing = await query(`SELECT id FROM users WHERE email = :email`, { email });
       if (existing[0]) {
         setFlash(res, t(req.locale, 'emailTaken'));
@@ -576,6 +589,27 @@ async function createApp(options = {}) {
         { email, hash: hashPassword(password), name: displayName, locale: req.locale, created: nowSql() }
       );
       const user = { id: result.insertId, email };
+      await persistConsentRecord(
+        config,
+        mailer,
+        {
+          recordType: 'registration',
+          userId: user.id,
+          userName: displayName,
+          userEmail: email,
+          privacyNoticeVersion: config.legal.privacyNoticeVersion,
+          privacyNoticeDate: config.legal.privacyNoticeDate,
+          consentVersion: config.legal.consentVersion,
+          acknowledgedPrivacy: true,
+          consentScreening: false,
+          consentPublication: false,
+          consentTraining: false,
+          consentRecheck: false,
+          coauthorsAgreed: false,
+          locale: req.locale,
+        },
+        { driveArchive }
+      );
       await sendVerification(user, req.locale);
       setFlash(res, t(req.locale, 'verifySent', { email, from: config.mail.from }));
       res.redirect('/login');
@@ -677,6 +711,7 @@ async function createApp(options = {}) {
         <p><a href="/authors/${req.user.id}">${escapeHtml(t(req.locale, 'publicProfile'))}</a></p>
         <div class="actions">
           <a class="button" href="/submit">${escapeHtml(t(req.locale, 'submitPaper'))}</a>
+          <a class="button secondary" href="/submit/import">${escapeHtml(t(req.locale, 'importFromLink'))}</a>
           <a class="button secondary" href="/account/profile">${escapeHtml(t(req.locale, 'accountProfile'))}</a>
           <a class="button secondary" href="/account/delete">${escapeHtml(t(req.locale, 'accountDelete'))}</a>
         </div>
@@ -737,6 +772,7 @@ async function createApp(options = {}) {
     }
     const body = `
       <h1>${escapeHtml(t(req.locale, 'submitTitle'))}</h1>
+      <p><a href="/submit/import">${escapeHtml(t(req.locale, 'importFromLink'))}</a></p>
       <p><a href="/privacy">${escapeHtml(t(req.locale, 'readPrivacy'))}</a> · <a href="/consent">${escapeHtml(t(req.locale, 'readConsent'))}</a></p>
       <form class="stack section-form" method="post" action="/submit" enctype="multipart/form-data">
         <input type="hidden" name="_csrf" value="${escapeHtml(req.session.csrf_token)}">
@@ -748,6 +784,7 @@ async function createApp(options = {}) {
           <div class="field"><label for="keywords">${escapeHtml(t(req.locale, 'paperKeywords'))}</label><input id="keywords" name="keywords"></div>
           <div class="field"><label for="academic_field">${escapeHtml(t(req.locale, 'paperField'))}</label><input id="academic_field" name="academic_field"></div>
           <div class="field"><label for="paper_language">${escapeHtml(t(req.locale, 'paperLanguage'))}</label><input id="paper_language" name="paper_language"></div>
+          <div class="field"><label for="publication_year">${escapeHtml(t(req.locale, 'paperYear'))}</label><input id="publication_year" name="publication_year"></div>
           <div class="field"><label for="doi">${escapeHtml(t(req.locale, 'paperDoi'))}</label><input id="doi" name="doi"></div>
           <div class="field"><label for="references_text">${escapeHtml(t(req.locale, 'paperReferences'))}</label><textarea id="references_text" name="references_text"></textarea></div>
         </fieldset>
@@ -761,6 +798,7 @@ async function createApp(options = {}) {
           <label class="check"><input type="checkbox" name="consent_screening" value="1" required> ${escapeHtml(t(req.locale, 'consentScreening'))}</label>
           <label class="check"><input type="checkbox" name="consent_publication" value="1" required> ${escapeHtml(t(req.locale, 'consentPublication'))}</label>
           <label class="check"><input type="checkbox" name="consent_training" value="1" required> ${escapeHtml(t(req.locale, 'consentTraining'))}</label>
+          <label class="check"><input type="checkbox" name="consent_recheck" value="1" required> ${escapeHtml(t(req.locale, 'consentRecheck'))}</label>
           <label class="check"><input type="checkbox" name="coauthors_agreed" value="1" required> ${escapeHtml(t(req.locale, 'coauthorsAck'))}</label>
           <p>${escapeHtml(t(req.locale, 'licenseNote'))}</p>
         </fieldset>
@@ -776,7 +814,7 @@ async function createApp(options = {}) {
         setFlash(res, t(req.locale, 'needVerify'));
         return res.redirect('/submit');
       }
-      const consents = ['ack_privacy', 'consent_screening', 'consent_publication', 'consent_training', 'coauthors_agreed'];
+      const consents = ['ack_privacy', 'consent_screening', 'consent_publication', 'consent_training', 'consent_recheck', 'coauthors_agreed'];
       if (consents.some((key) => req.body[key] !== '1')) {
         setFlash(res, t(req.locale, 'consentRequired'));
         return res.redirect('/submit');
@@ -789,10 +827,10 @@ async function createApp(options = {}) {
       const storageKey = await storage.put('new_submissions', req.file.originalname || 'paper.pdf', req.file.buffer);
       const result = await query(
         `INSERT INTO papers
-          (public_id, submitter_id, title, abstract, keywords, academic_field, paper_language, doi, authors_json,
+          (public_id, submitter_id, title, abstract, keywords, academic_field, paper_language, doi, publication_year, authors_json,
            references_text, status, storage_folder, storage_key, original_filename, mime_type, file_sha256, created_at, updated_at)
          VALUES
-          (:public_id, :submitter, :title, :abstract, :keywords, :field, :language, :doi, :authors,
+          (:public_id, :submitter, :title, :abstract, :keywords, :field, :language, :doi, :year, :authors,
            :refs, 'submitted', 'new_submissions', :storage_key, :filename, 'application/pdf', :sha, :now, :now)`,
         {
           public_id: publicId(),
@@ -803,6 +841,7 @@ async function createApp(options = {}) {
           field: String(req.body.academic_field || '').trim(),
           language: String(req.body.paper_language || '').trim(),
           doi: String(req.body.doi || '').trim(),
+          year: String(req.body.publication_year || '').trim(),
           authors: JSON.stringify(authors),
           refs: String(req.body.references_text || '').trim(),
           storage_key: storageKey,
@@ -811,20 +850,30 @@ async function createApp(options = {}) {
           now: nowSql(),
         }
       );
-      await query(
-        `INSERT INTO consent_records
-          (user_id, paper_id, privacy_notice_version, consent_version, acknowledged_privacy, consent_ai_screening,
-           consent_publication_after_confirm, consent_ai_training, coauthors_agreed, locale, created_at)
-         VALUES
-          (:user, :paper, :privacy, :consent, 1, 1, 1, 1, 1, :locale, :created)`,
+      const paperPublic = await query(`SELECT public_id, title FROM papers WHERE id = :id`, { id: result.insertId });
+      await persistConsentRecord(
+        config,
+        mailer,
         {
-          user: req.user.id,
-          paper: result.insertId,
-          privacy: config.legal.privacyNoticeVersion,
-          consent: config.legal.consentVersion,
+          recordType: 'submission',
+          userId: req.user.id,
+          userName: req.user.display_name,
+          userEmail: req.user.email,
+          paperId: result.insertId,
+          paperTitle: paperPublic[0].title,
+          paperPublicId: paperPublic[0].public_id,
+          privacyNoticeVersion: config.legal.privacyNoticeVersion,
+          privacyNoticeDate: config.legal.privacyNoticeDate,
+          consentVersion: config.legal.consentVersion,
+          acknowledgedPrivacy: true,
+          consentScreening: true,
+          consentPublication: true,
+          consentTraining: true,
+          consentRecheck: true,
+          coauthorsAgreed: true,
           locale: req.locale,
-          created: nowSql(),
-        }
+        },
+        { driveArchive }
       );
       await query(
         `INSERT INTO screening_jobs (paper_id, status, disagreement_threshold, score_combination, created_at)
@@ -837,6 +886,287 @@ async function createApp(options = {}) {
         }
       );
       await audit(`user:${req.user.id}`, 'submit', { paperId: result.insertId });
+      setFlash(res, t(req.locale, 'submittedOk'));
+      res.redirect('/account');
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  function importErrorMessage(locale, err) {
+    if (err instanceof SafeFetchError && ['blocked_protocol', 'blocked_address', 'blocked_credentials', 'invalid_url'].includes(err.code)) {
+      return t(locale, 'importBlocked');
+    }
+    return t(locale, 'importFailed');
+  }
+
+  function requireVerifiedAuthor(req, res) {
+    if (!requireUser(req, res)) return false;
+    if (!req.user.email_verified_at) {
+      setFlash(res, t(req.locale, 'needVerify'));
+      res.redirect('/account');
+      return false;
+    }
+    return true;
+  }
+
+  app.get('/submit/import', (req, res) => {
+    if (!req.user) {
+      return page(req, res, t(req.locale, 'importTitle'), `<h1>${escapeHtml(t(req.locale, 'needLogin'))}</h1>`);
+    }
+    if (!req.user.email_verified_at) {
+      return page(req, res, t(req.locale, 'importTitle'), `<h1>${escapeHtml(t(req.locale, 'needVerify'))}</h1>`);
+    }
+    const body = `
+      <h1>${escapeHtml(t(req.locale, 'importTitle'))}</h1>
+      <p>${escapeHtml(t(req.locale, 'importLead'))}</p>
+      <form class="stack" method="post" action="/submit/import">
+        <input type="hidden" name="_csrf" value="${escapeHtml(req.session.csrf_token)}">
+        <div class="field"><label for="source_url">${escapeHtml(t(req.locale, 'importUrl'))}</label><input id="source_url" name="source_url" required></div>
+        <button class="primary" type="submit">${escapeHtml(t(req.locale, 'importAction'))}</button>
+      </form>`;
+    page(req, res, t(req.locale, 'importTitle'), body);
+  });
+
+  app.post('/submit/import', async (req, res, next) => {
+    try {
+      if (!requireVerifiedAuthor(req, res) || !requireCsrf(req, res)) return;
+      let discovered;
+      try {
+        discovered = await discoverPublications(req.body.source_url, fetcher);
+      } catch (err) {
+        setFlash(res, importErrorMessage(req.locale, err));
+        return res.redirect('/submit/import');
+      }
+      if (!discovered.candidates.length) {
+        setFlash(res, t(req.locale, 'importFailed'));
+        return res.redirect('/submit/import');
+      }
+      const sessionId = publicId();
+      await query(
+        `INSERT INTO import_sessions (public_id, user_id, source_url, kind, candidates_json, created_at)
+         VALUES (:id, :user, :url, :kind, :candidates, :created)`,
+        {
+          id: sessionId,
+          user: req.user.id,
+          url: discovered.sourceUrl,
+          kind: discovered.kind,
+          candidates: JSON.stringify(discovered.candidates),
+          created: nowSql(),
+        }
+      );
+      res.redirect(`/submit/import/${sessionId}`);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/submit/import/:id', async (req, res, next) => {
+    try {
+      if (!requireVerifiedAuthor(req, res)) return;
+      const rows = await query(`SELECT * FROM import_sessions WHERE public_id = :id AND user_id = :user`, {
+        id: req.params.id,
+        user: req.user.id,
+      });
+      const session = rows[0];
+      if (!session) return res.status(404).send(t(req.locale, 'notFound'));
+      const candidates = Array.isArray(session.candidates_json)
+        ? session.candidates_json
+        : JSON.parse(session.candidates_json || '[]');
+      const items = candidates
+        .map((candidate, index) => {
+          const authors = (candidate.authors || []).join(', ');
+          const pdfNote = candidate.pdfUrl ? t(req.locale, 'importPdfReady') : t(req.locale, 'importPdfMissing');
+          return `<li class="paper-row">
+            <label class="check"><input type="checkbox" name="selected" value="${index}" checked> ${escapeHtml(candidate.title || candidate.landingUrl || '')}</label>
+            <p class="meta">${escapeHtml(authors)}${candidate.year ? ` · ${escapeHtml(candidate.year)}` : ''}${candidate.doi ? ` · ${escapeHtml(candidate.doi)}` : ''}</p>
+            <p class="meta">${escapeHtml(pdfNote)}</p>
+          </li>`;
+        })
+        .join('');
+      const body = `
+        <h1>${escapeHtml(t(req.locale, 'importChoose'))}</h1>
+        <p class="meta">${escapeHtml(session.source_url)}</p>
+        <form class="stack" method="post" action="/submit/import/${escapeHtml(session.public_id)}">
+          <input type="hidden" name="_csrf" value="${escapeHtml(req.session.csrf_token)}">
+          <ul class="paper-list">${items}</ul>
+          <button class="primary" type="submit">${escapeHtml(t(req.locale, 'importSaveDrafts'))}</button>
+        </form>`;
+      page(req, res, t(req.locale, 'importTitle'), body);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/submit/import/:id', async (req, res, next) => {
+    try {
+      if (!requireVerifiedAuthor(req, res) || !requireCsrf(req, res)) return;
+      const rows = await query(`SELECT * FROM import_sessions WHERE public_id = :id AND user_id = :user`, {
+        id: req.params.id,
+        user: req.user.id,
+      });
+      const session = rows[0];
+      if (!session) return res.status(404).send(t(req.locale, 'notFound'));
+      const candidates = Array.isArray(session.candidates_json)
+        ? session.candidates_json
+        : JSON.parse(session.candidates_json || '[]');
+      const selectedRaw = req.body.selected;
+      const selected = (Array.isArray(selectedRaw) ? selectedRaw : selectedRaw ? [selectedRaw] : [])
+        .map((value) => Number(value))
+        .filter((index) => Number.isInteger(index) && candidates[index]);
+      if (!selected.length) {
+        setFlash(res, t(req.locale, 'importNoneSelected'));
+        return res.redirect(`/submit/import/${session.public_id}`);
+      }
+      for (const index of selected) {
+        const materialized = await materializeCandidate(fetcher, candidates[index]);
+        const candidate = materialized.candidate;
+        let storageKey = '';
+        let filename = '';
+        let sha = '';
+        if (materialized.pdf) {
+          storageKey = await storage.put('new_submissions', materialized.pdf.filename, materialized.pdf.buffer);
+          filename = materialized.pdf.filename;
+          sha = crypto.createHash('sha256').update(materialized.pdf.buffer).digest('hex');
+        }
+        await query(
+          `INSERT INTO papers
+            (public_id, submitter_id, title, abstract, keywords, academic_field, paper_language, doi, publication_year, authors_json,
+             references_text, status, storage_folder, storage_key, original_filename, mime_type, file_sha256, created_at, updated_at)
+           VALUES
+            (:public_id, :submitter, :title, :abstract, :keywords, '', '', :doi, :year, :authors,
+             '', 'draft', 'new_submissions', :storage_key, :filename, 'application/pdf', :sha, :now, :now)`,
+          {
+            public_id: publicId(),
+            submitter: req.user.id,
+            title: candidate.title || t(req.locale, 'importTitle'),
+            abstract: candidate.abstract || '',
+            keywords: candidate.keywords || '',
+            doi: candidate.doi || '',
+            year: candidate.year || '',
+            authors: JSON.stringify(candidate.authors && candidate.authors.length ? candidate.authors : [req.user.display_name]),
+            storage_key: storageKey,
+            filename,
+            sha,
+            now: nowSql(),
+          }
+        );
+      }
+      setFlash(res, t(req.locale, 'importDraftsSaved'));
+      res.redirect('/account');
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/account/papers/:id/draft', upload.single('paper'), async (req, res, next) => {
+    try {
+      if (!requireUser(req, res) || !requireCsrf(req, res)) return;
+      const rows = await query(`SELECT * FROM papers WHERE id = :id AND submitter_id = :user`, {
+        id: req.params.id,
+        user: req.user.id,
+      });
+      const paper = rows[0];
+      if (!paper || paper.status !== 'draft') return res.status(400).send('invalid');
+      let storageKey = paper.storage_key;
+      let filename = paper.original_filename;
+      let sha = paper.file_sha256;
+      if (req.file) {
+        if (!isPdf(req.file.buffer)) {
+          setFlash(res, t(req.locale, 'fileRequired'));
+          return res.redirect(`/account/papers/${paper.id}`);
+        }
+        if (paper.storage_key) await storage.remove(paper.storage_folder, paper.storage_key);
+        storageKey = await storage.put('new_submissions', req.file.originalname || 'paper.pdf', req.file.buffer);
+        filename = req.file.originalname || 'paper.pdf';
+        sha = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
+      }
+      await query(
+        `UPDATE papers SET title = :title, abstract = :abstract, keywords = :keywords, academic_field = :field,
+         paper_language = :language, doi = :doi, publication_year = :year, authors_json = :authors, references_text = :refs,
+         storage_key = :storage_key, original_filename = :filename, file_sha256 = :sha, updated_at = :now
+         WHERE id = :id`,
+        {
+          title: String(req.body.title || '').trim(),
+          abstract: String(req.body.abstract || '').trim(),
+          keywords: String(req.body.keywords || '').trim(),
+          field: String(req.body.academic_field || '').trim(),
+          language: String(req.body.paper_language || '').trim(),
+          doi: String(req.body.doi || '').trim(),
+          year: String(req.body.publication_year || '').trim(),
+          authors: JSON.stringify(parseAuthors(req.body.authors)),
+          refs: String(req.body.references_text || '').trim(),
+          storage_key: storageKey,
+          filename,
+          sha,
+          now: nowSql(),
+          id: paper.id,
+        }
+      );
+      setFlash(res, t(req.locale, 'draftSaved'));
+      res.redirect(`/account/papers/${paper.id}`);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/account/papers/:id/submit-draft', async (req, res, next) => {
+    try {
+      if (!requireUser(req, res) || !requireCsrf(req, res)) return;
+      const consents = ['ack_privacy', 'consent_screening', 'consent_publication', 'consent_training', 'consent_recheck', 'coauthors_agreed'];
+      if (consents.some((key) => req.body[key] !== '1')) {
+        setFlash(res, t(req.locale, 'consentRequired'));
+        return res.redirect(`/account/papers/${req.params.id}`);
+      }
+      const rows = await query(`SELECT * FROM papers WHERE id = :id AND submitter_id = :user`, {
+        id: req.params.id,
+        user: req.user.id,
+      });
+      const paper = rows[0];
+      if (!paper || paper.status !== 'draft') return res.status(400).send('invalid');
+      if (!paper.storage_key) {
+        setFlash(res, t(req.locale, 'fileRequired'));
+        return res.redirect(`/account/papers/${paper.id}`);
+      }
+      await persistConsentRecord(
+        config,
+        mailer,
+        {
+          recordType: 'submission',
+          userId: req.user.id,
+          userName: req.user.display_name,
+          userEmail: req.user.email,
+          paperId: paper.id,
+          paperTitle: paper.title,
+          paperPublicId: paper.public_id,
+          privacyNoticeVersion: config.legal.privacyNoticeVersion,
+          privacyNoticeDate: config.legal.privacyNoticeDate,
+          consentVersion: config.legal.consentVersion,
+          acknowledgedPrivacy: true,
+          consentScreening: true,
+          consentPublication: true,
+          consentTraining: true,
+          consentRecheck: true,
+          coauthorsAgreed: true,
+          locale: req.locale,
+        },
+        { driveArchive }
+      );
+      await query(`UPDATE papers SET status = 'submitted', updated_at = :now WHERE id = :id`, {
+        now: nowSql(),
+        id: paper.id,
+      });
+      await query(
+        `INSERT INTO screening_jobs (paper_id, status, disagreement_threshold, score_combination, created_at)
+         VALUES (:paper, 'queued', :threshold, :combination, :created)`,
+        {
+          paper: paper.id,
+          threshold: config.disagreementThreshold,
+          combination: config.scoreCombination || '',
+          created: nowSql(),
+        }
+      );
+      await audit(`user:${req.user.id}`, 'submit', { paperId: paper.id, fromDraft: true });
       setFlash(res, t(req.locale, 'submittedOk'));
       res.redirect('/account');
     } catch (err) {
@@ -862,14 +1192,60 @@ async function createApp(options = {}) {
           })
         : [];
       const unpublished = !['published', 'withdrawn'].includes(paper.status);
+      const authorsValue = authorList(paper).join(', ');
+      const draftForm =
+        paper.status === 'draft'
+          ? `<h2>${escapeHtml(t(req.locale, 'draftEditTitle'))}</h2>
+            <form class="stack section-form" method="post" action="/account/papers/${paper.id}/draft" enctype="multipart/form-data">
+              <input type="hidden" name="_csrf" value="${escapeHtml(req.session.csrf_token)}">
+              <fieldset>
+                <legend>${escapeHtml(t(req.locale, 'sectionDetails'))}</legend>
+                <div class="field"><label for="title">${escapeHtml(t(req.locale, 'paperTitle'))}</label><input id="title" name="title" value="${escapeHtml(paper.title)}" required></div>
+                <div class="field"><label for="abstract">${escapeHtml(t(req.locale, 'paperAbstract'))}</label><textarea id="abstract" name="abstract" required>${escapeHtml(paper.abstract)}</textarea></div>
+                <div class="field"><label for="authors">${escapeHtml(t(req.locale, 'paperAuthors'))}</label><input id="authors" name="authors" value="${escapeHtml(authorsValue)}" required></div>
+                <div class="field"><label for="keywords">${escapeHtml(t(req.locale, 'paperKeywords'))}</label><input id="keywords" name="keywords" value="${escapeHtml(paper.keywords)}"></div>
+                <div class="field"><label for="academic_field">${escapeHtml(t(req.locale, 'paperField'))}</label><input id="academic_field" name="academic_field" value="${escapeHtml(paper.academic_field)}"></div>
+                <div class="field"><label for="paper_language">${escapeHtml(t(req.locale, 'paperLanguage'))}</label><input id="paper_language" name="paper_language" value="${escapeHtml(paper.paper_language)}"></div>
+                <div class="field"><label for="publication_year">${escapeHtml(t(req.locale, 'paperYear'))}</label><input id="publication_year" name="publication_year" value="${escapeHtml(paper.publication_year || '')}"></div>
+                <div class="field"><label for="doi">${escapeHtml(t(req.locale, 'paperDoi'))}</label><input id="doi" name="doi" value="${escapeHtml(paper.doi)}"></div>
+                <div class="field"><label for="references_text">${escapeHtml(t(req.locale, 'paperReferences'))}</label><textarea id="references_text" name="references_text">${escapeHtml(paper.references_text)}</textarea></div>
+              </fieldset>
+              <fieldset>
+                <legend>${escapeHtml(t(req.locale, 'sectionFile'))}</legend>
+                <p class="hint">${escapeHtml(paper.storage_key ? t(req.locale, 'draftPdfKeep') : t(req.locale, 'importPdfMissing'))}</p>
+                <div class="field"><label for="paper">${escapeHtml(t(req.locale, 'paperFile'))}</label><input id="paper" type="file" name="paper" accept="application/pdf"></div>
+              </fieldset>
+              <button class="primary" type="submit">${escapeHtml(t(req.locale, 'draftSave'))}</button>
+            </form>
+            <form class="stack section-form" method="post" action="/account/papers/${paper.id}/submit-draft">
+              <input type="hidden" name="_csrf" value="${escapeHtml(req.session.csrf_token)}">
+              <fieldset>
+                <legend>${escapeHtml(t(req.locale, 'sectionConsent'))}</legend>
+                <p><a href="/privacy">${escapeHtml(t(req.locale, 'readPrivacy'))}</a> · <a href="/consent">${escapeHtml(t(req.locale, 'readConsent'))}</a></p>
+                <label class="check"><input type="checkbox" name="ack_privacy" value="1" required> ${escapeHtml(t(req.locale, 'privacyAck'))}</label>
+                <label class="check"><input type="checkbox" name="consent_screening" value="1" required> ${escapeHtml(t(req.locale, 'consentScreening'))}</label>
+                <label class="check"><input type="checkbox" name="consent_publication" value="1" required> ${escapeHtml(t(req.locale, 'consentPublication'))}</label>
+                <label class="check"><input type="checkbox" name="consent_training" value="1" required> ${escapeHtml(t(req.locale, 'consentTraining'))}</label>
+                <label class="check"><input type="checkbox" name="consent_recheck" value="1" required> ${escapeHtml(t(req.locale, 'consentRecheck'))}</label>
+                <label class="check"><input type="checkbox" name="coauthors_agreed" value="1" required> ${escapeHtml(t(req.locale, 'coauthorsAck'))}</label>
+                <p>${escapeHtml(t(req.locale, 'licenseNote'))}</p>
+              </fieldset>
+              <button class="primary" type="submit">${escapeHtml(t(req.locale, 'draftSubmit'))}</button>
+            </form>`
+          : '';
       const body = `
         <article>
           <h1>${escapeHtml(paper.title)}</h1>
           <p>${escapeHtml(t(req.locale, 'status'))}: ${escapeHtml(statusLabel(req.locale, paper.status))}</p>
-          <h2>${escapeHtml(t(req.locale, 'reviewTitle'))}</h2>
+          ${draftForm}
+          ${
+            paper.status === 'draft'
+              ? ''
+              : `<h2>${escapeHtml(t(req.locale, 'reviewTitle'))}</h2>
           ${scoreTable(req.locale, result)}
           <h2>${escapeHtml(t(req.locale, 'modelRuns'))}</h2>
-          <ul>${runs.map((run) => `<li>${escapeHtml(run.model_name)}: ${escapeHtml(run.citation_accuracy)} / ${escapeHtml(run.originality)} / ${escapeHtml(run.methodology)}</li>`).join('')}</ul>
+          <ul>${runs.map((run) => `<li>${escapeHtml(run.model_name)}: ${escapeHtml(run.citation_accuracy)} / ${escapeHtml(run.originality)} / ${escapeHtml(run.methodology)}</li>`).join('')}</ul>`
+          }
           ${
             paper.status === 'awaiting_author'
               ? `<form class="stack" method="post" action="/account/papers/${paper.id}/publish">

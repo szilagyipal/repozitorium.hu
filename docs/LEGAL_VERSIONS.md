@@ -21,3 +21,5 @@ When a text changes:
 4. Keep the archived files for as long as any consent record still refers to that version.
 
 A consent record can then be matched to the archived text with the stored version. Do not commit these texts or the archive to the public repository.
+
+Consent and declaration records are kept permanently, so keep every archived legal version for as long as the service operates. Each registration and each paper submission also stores a copy of the accepted text with the consent record, emails that copy to the user, and writes archive files when `CONSENT_ARCHIVE_DIR` or `CONSENT_ARCHIVE_DRIVE_FOLDER_ID` is set.
