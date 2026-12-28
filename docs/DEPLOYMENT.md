@@ -1,12 +1,28 @@
-# Deployment (not performed)
+# Deployment
 
-This document describes how the first working version can later be placed on Pal Szilagyi's existing hosting. **Do not deploy, publish, or merge until Pal asks.** The approved privacy texts stay off this public repository.
+repozitorium.hu is live on Pal Szilagyi's existing GoDaddy hosting. This document records the live layout so the public repository matches the running site. Do not commit secrets or the approved legal texts.
+
+## Live layout
+
+The application root is `/home/szilagyipal/repozitorium-app`. The document root remains `/home/szilagyipal/public_html/repozitorium.hu`.
+
+The app was registered with:
+
+```bash
+cloudlinux-selector create --interpreter nodejs --domain repozitorium.hu --app-root repozitorium-app --app-uri / --version 24 --startup-file passenger.js
+```
+
+Passenger loads the startup file with `require()`. `app.js` listens only when it is run directly, so the live startup file is `passenger.js`. That file calls `createApp()` and then `app.listen()`.
+
+CloudLinux requires `node_modules` in the application root to be a symlink into its virtual environment. Do not replace that symlink with a normal directory.
+
+The approved legal texts are version 1.1 and live outside the public repository, in `/home/szilagyipal/repozitorium-private/legal/`. The site loads them from the configured server paths. Keep earlier versions as described in `docs/LEGAL_VERSIONS.md`.
 
 ## Chosen stack
 
 The GoDaddy cPanel account can run PHP 8.5, Node.js 24 via CloudLinux/Passenger, Python 3.11 via CloudLinux/Passenger, and MariaDB 10.11.
 
-This version uses **Node.js 24 + MariaDB 10.11**. Passenger can start `app.js`. The document root is `/home/szilagyipal/public_html/repozitorium.hu`.
+This version uses **Node.js 24 + MariaDB 10.11**.
 
 PHP was not chosen because the screening API, consent records, and Drive access checks are simpler to keep in one Node process. Python would also work, but Node 24 is available on the same Passenger setup.
 
@@ -14,7 +30,7 @@ PHP was not chosen because the screening API, consent records, and Drive access 
 
 Use encrypted connections for every hop:
 
-- Visitors reach the site only over **HTTPS**. HTTPS now works on `repozitorium.hu` and `www.repozitorium.hu`. Set `FORCE_HTTPS=1` when the Node app is deployed.
+- Visitors reach the site only over **HTTPS**. HTTPS works on `repozitorium.hu` and `www.repozitorium.hu`. Production sets `FORCE_HTTPS=1`.
 - Cloudflare should use Full (strict) TLS to the origin.
 - MariaDB connections that leave the local machine must use TLS (`DB_SSL=1`). On the same cPanel account, a local socket or localhost connection stays on the server.
 - Google Drive API calls use HTTPS.
@@ -23,19 +39,15 @@ Use encrypted connections for every hop:
 - GoDaddy hosting cannot connect to Microsoft 365 SMTP on ports 587 and 465. If `MAIL_TRANSPORT=smtp` is used on another host, SMTP must still use STARTTLS or SMTPS.
 - Do not put secrets in this public repository.
 
-## Suggested cPanel steps, when Pal later asks to deploy
+## Scheduled jobs
 
-1. Create a MariaDB database and user in cPanel. Import is done by the app migration (`npm run migrate`).
-2. In Setup Node.js App, choose Node.js 24, application root outside or inside the document root as cPanel requires, startup file `app.js`, and application URL `repozitorium.hu`.
-3. Set environment variables from `.env.example`. Generate new values for `SESSION_SECRET`, `SCREENING_API_TOKEN`, and `OPERATOR_API_TOKEN`.
-4. Set `PREVIEW_MODE=0`, `MAIL_TRANSPORT=graph`, `STORAGE_DRIVER=drive`, and `FORCE_HTTPS=1`. HTTPS already works on `repozitorium.hu` and `www.repozitorium.hu`.
-5. Place the approved privacy notice and consent texts on the server, and point `PRIVACY_NOTICE_*_PATH` and `CONSENT_TEXT_*_PATH` at those files. Set `PRIVACY_NOTICE_VERSION`, `PRIVACY_NOTICE_DATE`, and `CONSENT_VERSION`. Keep earlier versions as described in `docs/LEGAL_VERSIONS.md`. Do not commit the texts to this public repository.
-6. Set the Microsoft Graph tenant ID, client ID, and client secret, and confirm Exchange Online RBAC for Applications is scoped to `repozitorium@jovogazdasag.eu` only. Do not grant tenant-wide Graph `Mail.Send`.
-7. Authorize Google Drive with Pal's personal account `szilagyipal@gmail.com` as described in `docs/GOOGLE_DRIVE_OAUTH.md`. Store the OAuth client secret and refresh token in the environment or in the gitignored token file, not in git.
-8. Keep the Drive folders private. The website serves files after access checks.
-9. Add a cron job for `npm run recheck` or call `GET /api/screening/rechecks` from the screening assistant. Rechecks are due every three months after publication.
-10. Add a daily cron job for `npm run cleanup`. The Node app also runs the same retention cleanup at startup and once a day while it is running. Passenger may stop an idle app, so the cron job is the reliable schedule on this hosting.
-11. Run `npm install --omit=dev` in the application root, then restart the Node.js app.
+The hosting server clock is MST.
+
+- Data retention cleanup runs daily at 03:40 server time.
+- Log and backup cleanup runs daily at 03:30 server time.
+- The Mac mini screening worker runs every 15 minutes.
+
+The Node app also runs retention cleanup at startup and once a day while it is running. Passenger may stop an idle app, so the daily retention cron is the reliable schedule on this hosting.
 
 ## Local preview
 
@@ -48,10 +60,3 @@ npm run preview
 ```
 
 Preview uses clearly labeled example data and a local mailbox at `/preview/mailbox`. Screening uses the decided threshold of 3 points and median score combination.
-
-## What is not done here
-
-- No deployment
-- No publication of the site
-- No merge
-- Approved privacy texts are not placed on the server by this change

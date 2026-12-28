@@ -1,17 +1,17 @@
 # repozitorium.hu
 
-> **DRAFT.** The rules and methods in this repository are a draft for review. They are not final, and the website is not open for submissions yet.
+> **DRAFT.** The rules and methods in this repository are a draft for review. They are not final.
 
 This public repository is the main hub for [repozitorium.hu](https://repozitorium.hu), an academic repository where researchers can upload papers for an AI audit and rating.
 
-The website will be available in Hungarian and English and will accept papers from all academic fields. Use of the repository is free.
+The website is available in Hungarian and English and accepts papers from all academic fields. Use of the repository is free.
 
 ## Contents
 
 - [Project rules (draft)](RULES.md) — decided rules, separated from proposed details that still need a decision.
 - [Screening methods (draft)](METHODS.md) — how papers are screened, rated, and rechecked.
-- Website application — first working version for local preview. It is not launched.
-- [Deployment notes](docs/DEPLOYMENT.md) — stack choice and encrypted-connection requirements. Nothing has been deployed.
+- Website application — the live site at [repozitorium.hu](https://repozitorium.hu), and a local preview mode.
+- [Deployment notes](docs/DEPLOYMENT.md) — the live GoDaddy layout, Passenger startup file, and encrypted-connection requirements.
 - [Screening API](docs/SCREENING_API.md) — secure integration for Pal's assistant.
 - [Screening worker](screening/README.md) — the Mac mini worker that screens queued papers with Grok 4.7, Gemini Helium High, and Gemini Neon High.
 - [Open questions](docs/OPEN_QUESTIONS.md) — undecided items left configurable.
@@ -36,7 +36,7 @@ Example author login for preview only: `pelda.szerzo@example.invalid` / `preview
 
 Pal approved the privacy terms. The approved privacy notice and consent texts are not stored in this public repository. The site loads them from server paths. See [legal versions](docs/LEGAL_VERSIONS.md).
 
-Do not deploy, publish, or merge until Pal asks.
+The approved privacy notice and consent texts stay off this public repository. Do not commit secrets.
 
 ## Setup status
 
