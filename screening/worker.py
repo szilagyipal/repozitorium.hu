@@ -75,12 +75,13 @@ SECRET_ENV = (
 )
 GROK_DISALLOWED_TOOLS = (
     "run_terminal_cmd,read_file,grep,list_dir,write,search_replace,web_search,web_fetch,"
-    "Agent,task,todo_write,lsp,image_gen,CallMcpTool,FetchMcpResource,ListMcpResources"
+    "Agent,task,todo_write,image_gen,CallMcpTool,FetchMcpResource,ListMcpResources"
 )
 CHILD_ENV_KEYS = ("HOME", "PATH", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "GROK_HOME")
+CLI_SNIPPET_CHARS = 220
 
 
-def log(msg) -> None:
+def redact_secrets(msg: str) -> str:
     msg = str(msg)
     for name in SECRET_ENV:
         val = os.environ.get(name)
@@ -88,9 +89,33 @@ def log(msg) -> None:
             msg = msg.replace(val, "[redacted]")
     if API_TOKEN and len(API_TOKEN) > 3:
         msg = msg.replace(API_TOKEN, "[redacted]")
-    msg = re.sub(r"api_key=[^&\s]+", "api_key=[redacted]", msg)
+    return re.sub(r"api_key=[^&\s]+", "api_key=[redacted]", msg)
+
+
+def log(msg) -> None:
+    msg = redact_secrets(msg)
     stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     print(f"[{stamp}] {msg}", file=sys.stderr, flush=True)
+
+
+def sanitize_cli_snippet(text: str, limit: int = CLI_SNIPPET_CHARS) -> str:
+    snippet = redact_secrets(text or "")
+    snippet = snippet.replace("\x00", " ")
+    snippet = re.sub(r"\s+", " ", snippet).strip()
+    if len(snippet) > limit:
+        snippet = snippet[:limit].rstrip() + "..."
+    return snippet
+
+
+def cli_failure_detail(provider: str, model: str, code, stdout: str, stderr: str, reason: str) -> str:
+    parts = [f"{provider} {model} {reason}", f"exit {code}"]
+    err = sanitize_cli_snippet(stderr)
+    out = sanitize_cli_snippet(stdout)
+    if err:
+        parts.append("stderr: " + err)
+    if out:
+        parts.append("stdout: " + out)
+    return "; ".join(parts)
 
 
 # ---------------------------------------------------------------- HTTP helpers
@@ -248,6 +273,28 @@ REF_HEADING_RE = re.compile(
     r"hivatkoz[aá]sok|felhaszn[aá]lt irodalom|bibliogr[aá]fia)\s*:?\s*$", re.I)
 ARXIV_RE = re.compile(r"arxiv[:\s/]*(?:abs/|pdf/)?(\d{4}\.\d{4,5})(?:v\d+)?", re.I)
 ENTRY_START_RE = re.compile(r"^\s*(\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.)])\s+")
+FOOTNOTE_LINE_RE = re.compile(r"^\s*(\d{1,3})(?:[.)])?(?:\s+(.*\S))?\s*$")
+ISOLATED_NUMBER_RE = re.compile(r"^\s*\d{1,3}\s*$")
+URL_RE = re.compile(r"(?:https?://|www\.|h.?tps?://|://)", re.I)
+ECLI_RE = re.compile(r"\bECLI:[A-Z]{2}:", re.I)
+CASE_RE = re.compile(r"\b(?:Joined cases?|Case)\s+[CTF]?-?\d|\b[CT]-\d+/\d+", re.I)
+LEGAL_CITATION_RE = re.compile(
+    r"\b(?:Regulation|Directive|Article|Art\.|TFEU|TEU|OJ\s+[LC]|Council Regulation|"
+    r"Rendelet|Ir[aá]nyelv|Btk\.|Ptk\.|Alapt[oö]rv[eé]ny|Endurteil|Landgericht|Urteil vom)\b",
+    re.I,
+)
+PUBLICATION_RE = re.compile(
+    r"\b(?:Journal|Review|Quarterly|Press|Times|Working Papers?|University|Vol\.)\b",
+    re.I,
+)
+IBID_RE = re.compile(r"^(?:ibid(?:em)?|uo\.|u\.o\.|l[aá]sd ugyanott)\b\.?", re.I)
+MONTH_RE = re.compile(
+    r"^(?:January|February|March|April|May|June|July|August|September|October|November|December|"
+    r"janu[aá]r|febru[aá]r|m[aá]rcius|[aá]prilis|m[aá]jus|j[uú]nius|j[uú]lius|augusztus|"
+    r"szeptember|okt[oó]ber|november|december)\b",
+    re.I,
+)
+YEAR_RE = re.compile(r"\b(1[6-9]\d\d|20\d\d)\b")
 
 
 def normalise_doi(doi: str) -> str:
@@ -296,32 +343,187 @@ def split_reference_block(block: str) -> list:
     return cleaned
 
 
-def references_from_pdf(text: str) -> list:
-    lines = text.splitlines()
+def reference_heading_index(text: str):
     idx = None
-    for i, l in enumerate(lines):
-        if REF_HEADING_RE.match(l):
+    for i, line in enumerate((text or "").splitlines()):
+        if REF_HEADING_RE.match(line):
             idx = i
-    if idx is None:
+    return idx
+
+
+def looks_like_citation(text: str) -> bool:
+    cleaned = re.sub(r"\s+", " ", text or "").strip()
+    if len(cleaned) < 18:
+        return False
+    if IBID_RE.match(cleaned) and not (
+        CASE_RE.search(cleaned) or ECLI_RE.search(cleaned) or DOI_RE.search(cleaned) or URL_RE.search(cleaned)
+    ):
+        return False
+    if DOI_RE.search(cleaned) or ARXIV_RE.search(cleaned) or URL_RE.search(cleaned):
+        return True
+    if ECLI_RE.search(cleaned) or CASE_RE.search(cleaned):
+        return True
+    if LEGAL_CITATION_RE.search(cleaned) and YEAR_RE.search(cleaned):
+        return True
+    if YEAR_RE.search(cleaned) and PUBLICATION_RE.search(cleaned):
+        return True
+    return False
+
+
+def strong_citation_marker(text: str) -> bool:
+    cleaned = text or ""
+    return bool(
+        DOI_RE.search(cleaned)
+        or ARXIV_RE.search(cleaned)
+        or URL_RE.search(cleaned)
+        or ECLI_RE.search(cleaned)
+        or CASE_RE.search(cleaned)
+        or LEGAL_CITATION_RE.search(cleaned)
+    )
+
+
+def footnote_start(line: str):
+    match = FOOTNOTE_LINE_RE.match(line or "")
+    if not match:
+        return None
+    rest = (match.group(2) or "").strip()
+    if rest and MONTH_RE.match(rest):
+        return None
+    return int(match.group(1)), rest
+
+
+def isolated_number_line(line: str) -> bool:
+    return bool(ISOLATED_NUMBER_RE.match(line or ""))
+
+
+def next_nonempty_line(lines: list, idx: int):
+    for pos in range(idx + 1, len(lines)):
+        if lines[pos].strip():
+            return pos, lines[pos]
+    return None, ""
+
+
+def is_date_day_line(lines: list, idx: int) -> bool:
+    if idx < 0 or idx >= len(lines) or not isolated_number_line(lines[idx]):
+        return False
+    _, nxt = next_nonempty_line(lines, idx)
+    return bool(MONTH_RE.match((nxt or "").strip()))
+
+
+def following_footnote_text(lines: list, idx: int) -> bool:
+    seen = []
+    pos = idx + 1
+    while pos < len(lines) and len(seen) < 16:
+        line = lines[pos]
+        if is_date_day_line(lines, pos):
+            seen.append(line)
+            pos += 1
+            continue
+        start = footnote_start(line)
+        if start and (start[1] or isolated_number_line(line)):
+            break
+        if line.strip():
+            stripped = line.strip()
+            indented = line.startswith("  ") or line.startswith("\t")
+            if seen and not indented and len(stripped) > 60 and not looks_like_citation(stripped):
+                break
+            seen.append(line)
+        pos += 1
+    if not seen:
+        return False
+    joined = " ".join(item.strip() for item in seen)
+    if looks_like_citation(joined) or strong_citation_marker(joined):
+        return True
+    return all(item.startswith("  ") or item.startswith("\t") for item in seen) and len(joined) >= 18
+
+
+def references_from_footnotes(text: str) -> list:
+    """Conservative fallback for legal papers that cite only in numbered footnotes."""
+    lines = (text or "").splitlines()
+    found = []
+    idx = 0
+    while idx < len(lines):
+        if is_date_day_line(lines, idx):
+            idx += 1
+            continue
+        start = footnote_start(lines[idx])
+        if not start:
+            idx += 1
+            continue
+        _num, first = start
+        if not first and not following_footnote_text(lines, idx):
+            idx += 1
+            continue
+        chunk = [first] if first else []
+        pos = idx + 1
+        while pos < len(lines):
+            line = lines[pos]
+            if is_date_day_line(lines, pos):
+                chunk.append(line.strip())
+                pos += 1
+                continue
+            nxt = footnote_start(line)
+            if nxt and (nxt[1] or following_footnote_text(lines, pos) or isolated_number_line(line)):
+                break
+            if line.strip():
+                stripped = line.strip()
+                indented = line.startswith("  ") or line.startswith("\t")
+                joined = " ".join(chunk)
+                if (
+                    chunk
+                    and not indented
+                    and len(stripped) > 70
+                    and not looks_like_citation(stripped)
+                    and not strong_citation_marker(joined)
+                ):
+                    break
+                chunk.append(stripped)
+            pos += 1
+            if sum(len(part) for part in chunk) > 1500:
+                break
+        body = re.sub(r"\s+", " ", " ".join(chunk)).strip()
+        if looks_like_citation(body):
+            found.append(body)
+        idx = max(pos, idx + 1)
+    cleaned, seen = [], set()
+    for ref in found:
+        key = re.sub(r"\W+", "", ref.lower())
+        if key not in seen:
+            seen.add(key)
+            cleaned.append(ref)
+    if not any(strong_citation_marker(ref) for ref in cleaned) and len(cleaned) < 3:
         return []
+    return cleaned
+
+
+def references_from_pdf(text: str) -> list:
+    lines = (text or "").splitlines()
+    idx = reference_heading_index(text)
+    if idx is None:
+        return references_from_footnotes(text)
     tail = []
     stop = re.compile(r"^\s*(appendix|appendices|f[uü]ggel[eé]k|mell[eé]klet)\b", re.I)
-    for l in lines[idx + 1:]:
-        if stop.match(l):
+    for line in lines[idx + 1:]:
+        if stop.match(line):
             break
-        tail.append(l)
+        tail.append(line)
     return split_reference_block("\n".join(tail))
 
 
 def collect_references(author_text: str, pdf_text: str):
     author_refs = split_reference_block(author_text or "")
     pdf_refs = references_from_pdf(pdf_text)
+    pdf_source = (
+        "pdf_footnotes"
+        if pdf_refs and reference_heading_index(pdf_text) is None
+        else "pdf_reference_list"
+    )
     if len(pdf_refs) > len(author_refs):
-        refs, source = pdf_refs, "pdf_reference_list"
+        refs, source = pdf_refs, pdf_source
     elif author_refs:
         refs, source = author_refs, "author_supplied_references"
     else:
-        refs, source = pdf_refs, "pdf_reference_list"
+        refs, source = pdf_refs, pdf_source
     seen, out = set(), []
     for r in refs:
         key = re.sub(r"\W+", "", r.lower())
@@ -1102,19 +1304,42 @@ def cleanup_antigravity_call(conversation_id: str) -> None:
         log("cleanup: " + "; ".join(failures))
 
 
-def call_grok(model: str, prompt: str):
-    check_grok_quota()
+def screening_user_prompt(prompt: str) -> str:
+    return SYSTEM_RULES + "\n\n" + prompt
+
+
+def retryable_model_failure(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return "quota" not in text
+
+
+def call_with_retry(label: str, once):
+    last_error = None
+    for attempt in range(2):
+        try:
+            return once()
+        except PendingRetry as exc:
+            last_error = exc
+            if not retryable_model_failure(exc) or attempt == 1:
+                raise
+            log(f"{label} attempt 1 failed: {exc}; retrying once")
+        except Exception as exc:
+            last_error = exc
+            if attempt == 1:
+                raise
+            log(f"{label} attempt 1 failed: {exc}; retrying once")
+    raise last_error
+
+
+def call_grok_once(model: str, prompt: str):
+    full_prompt = screening_user_prompt(prompt)
     with tempfile.TemporaryDirectory(prefix="repozitorium-grok-") as tmp:
         prompt_path = os.path.join(tmp, "prompt.txt")
-        rules_path = os.path.join(tmp, "rules.txt")
         with open(prompt_path, "w", encoding="utf-8") as handle:
-            handle.write(prompt)
-        with open(rules_path, "w", encoding="utf-8") as handle:
-            handle.write(SYSTEM_RULES)
+            handle.write(full_prompt)
         args = [
             GROK_BIN,
             "--prompt-file", prompt_path,
-            "--system-prompt-file", rules_path,
             "--model", model,
             "--output-format", "json",
             "--sandbox", "strict",
@@ -1128,6 +1353,7 @@ def call_grok(model: str, prompt: str):
         before = snapshot_paths(os.path.join(grok_home(), "sessions"))
         code, stdout, stderr = run_cli(args, cwd=tmp)
         session_id = ""
+        envelope = {}
         try:
             envelope = json.loads(stdout) if stdout.strip().startswith("{") else {}
             session_id = str(envelope.get("sessionId") or "")
@@ -1137,17 +1363,28 @@ def call_grok(model: str, prompt: str):
             if quota_exhausted(stderr) or (code != 0 and quota_exhausted(stdout + "\n" + stderr)):
                 raise PendingRetry(f"grok {model} quota exhausted")
             if code != 0:
-                raise PendingRetry(f"grok {model} failed")
-            parsed = parse_cli_json(stdout)
+                detail = cli_failure_detail("grok", model, code, stdout, stderr, "failed")
+                log(detail)
+                raise PendingRetry(detail)
+            try:
+                parsed = parse_cli_json(stdout)
+            except Exception as exc:
+                detail = cli_failure_detail("grok", model, code, stdout, stderr, str(exc))
+                log(detail)
+                raise ValueError(detail) from exc
             usage = envelope.get("usage") or envelope.get("modelUsage") or {}
             return parsed, usage
         finally:
             cleanup_grok_call(session_id, tmp, before)
 
 
-def call_antigravity(model: str, prompt: str):
-    check_antigravity_ready()
-    full_prompt = SYSTEM_RULES + "\n\n" + prompt
+def call_grok(model: str, prompt: str):
+    check_grok_quota()
+    return call_with_retry(f"grok {model}", lambda: call_grok_once(model, prompt))
+
+
+def call_antigravity_once(model: str, prompt: str):
+    full_prompt = screening_user_prompt(prompt)
     with tempfile.TemporaryDirectory(prefix="repozitorium-agy-") as tmp:
         prompt_path = os.path.join(tmp, "prompt.txt")
         with open(prompt_path, "w", encoding="utf-8") as handle:
@@ -1201,11 +1438,23 @@ def call_antigravity(model: str, prompt: str):
             if quota_exhausted(stderr) or (code != 0 and quota_exhausted(stdout + "\n" + stderr)):
                 raise PendingRetry(f"antigravity {model} quota exhausted")
             if code != 0:
-                raise PendingRetry(f"antigravity {model} failed")
-            parsed = parse_cli_json(response_text if isinstance(response_text, str) else stdout)
+                detail = cli_failure_detail("antigravity", model, code, stdout, stderr, "failed")
+                log(detail)
+                raise PendingRetry(detail)
+            try:
+                parsed = parse_cli_json(response_text if isinstance(response_text, str) else stdout)
+            except Exception as exc:
+                detail = cli_failure_detail("antigravity", model, code, stdout, stderr, str(exc))
+                log(detail)
+                raise ValueError(detail) from exc
             return parsed, usage
         finally:
             cleanup_antigravity_call(conversation_id)
+
+
+def call_antigravity(model: str, prompt: str):
+    check_antigravity_ready()
+    return call_with_retry(f"antigravity {model}", lambda: call_antigravity_once(model, prompt))
 
 
 def call_model(spec: str, prompt: str) -> dict:
@@ -1521,6 +1770,15 @@ def main():
                 except Exception as e:
                     log(f"recheck {rc['id']} failed: {e}")
                     results["rechecks"].append({"recheck_id": rc["id"], "error": str(e)})
+        if cmd in ("once", "loop", "jobs"):
+            leftover = site.jobs().get("jobs") or []
+            if leftover:
+                summary = ", ".join(
+                    f"{job.get('id')}:{job.get('status')}" for job in leftover
+                )
+                log(f"{len(leftover)} screening job(s) still open after this run: {summary}")
+            else:
+                log("no screening jobs left open after this run")
         return results
 
     if cmd == "loop":

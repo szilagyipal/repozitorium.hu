@@ -41,6 +41,47 @@ class WorkerMockTests(unittest.TestCase):
         self.assertEqual(len(worker.references_from_pdf(text)), 1)
         self.assertGreaterEqual(worker.title_similarity("A Study of Rivers", "A Study of Rivers. Journal. 2020."), 0.8)
 
+    def test_footnote_fallback_extracts_legal_citations_and_ignores_plain_text(self):
+        footnote_paper = (
+            "Introduction: the non-human corporations\n"
+            "The assessment of liability is founded in European law.4\n"
+            "\n"
+            "1 Director of Research Centre for Competition Policy. Artificial intelligence was used to improve the language.\n"
+            "2 The proposed bill is not yet public at the time of writing.\n"
+            "3 Javier Milei: Argentina invites AI to free itself. Financial Times, 4 June 2026. https://www.ft.com/content/example\n"
+            "4 See e.g. Case T-128/98. Aéroports de Paris v Commission of the European Communities. ECLI:EU:T:2000:290.\n"
+            "5 Ibid. 124 and Case C-41/90. Klaus Höfner and Fritz Elser v Macrotron GmbH. ECLI:EU:C:1991:161.\n"
+            "6 Of course state immunity might apply in certain cases.\n"
+            "7 Case C-41/90. Klaus Höfner and Fritz Elser v Macrotron GmbH. ECLI:EU:C:1991:161. 21.\n"
+        )
+        refs = worker.references_from_pdf(footnote_paper)
+        self.assertGreaterEqual(len(refs), 4)
+        joined = " ".join(refs)
+        self.assertIn("ECLI:EU:T:2000:290", joined)
+        self.assertIn("Financial Times", joined)
+        self.assertIn("Höfner", joined)
+        self.assertFalse(any("proposed bill is not yet public" in ref for ref in refs))
+        self.assertFalse(any(ref.startswith("Director of Research Centre") for ref in refs))
+        collected, source = worker.collect_references("", footnote_paper)
+        self.assertEqual(source, "pdf_footnotes")
+        self.assertEqual(len(collected), len(refs))
+
+        headed = (
+            "Introduction with a footnote marker.1\n"
+            "1 Case C-41/90. Klaus Höfner and Fritz Elser v Macrotron GmbH. ECLI:EU:C:1991:161.\n"
+            "\nReferences\n"
+            "[1] Example Author. A sufficiently long reference title. 2020.\n"
+        )
+        headed_refs = worker.references_from_pdf(headed)
+        self.assertEqual(len(headed_refs), 1)
+        self.assertIn("sufficiently long reference title", headed_refs[0])
+
+        self.assertEqual(worker.references_from_pdf("A short essay with no citations, years, or footnotes.\n"), [])
+        self.assertEqual(
+            worker.references_from_pdf("Method\n1 Collect the sample from the archive.\n2 Code the interviews.\n"),
+            [],
+        )
+
     def test_public_evidence_omits_source_text(self):
         public = worker.public_evidence([
             {"n": 1, "reference": "Example", "_source_excerpt": "secret full text", "_abstract": "abstract"}
@@ -94,15 +135,27 @@ class WorkerMockTests(unittest.TestCase):
                 return 0, "", ""
             if args[0] == worker.GROK_BIN:
                 self.assertIn("--prompt-file", args)
+                self.assertNotIn("--system-prompt-file", args)
                 self.assertIn("--model", args)
                 self.assertIn("grok-4.7", args)
                 self.assertNotIn("grok-4.7-build", args)
                 self.assertIn("--sandbox", args)
                 self.assertIn("strict", args)
                 self.assertIn("dontAsk", args)
-                self.assertNotIn("GetMcpTools", args[args.index("--disallowed-tools") + 1])
+                disallowed = args[args.index("--disallowed-tools") + 1]
+                self.assertNotIn("GetMcpTools", disallowed)
+                self.assertNotIn("lsp", disallowed.split(","))
+                prompt_path = args[args.index("--prompt-file") + 1]
+                with open(prompt_path, encoding="utf-8") as handle:
+                    prompt_text = handle.read()
+                self.assertIn(worker.SYSTEM_RULES, prompt_text)
+                self.assertIn("Return ONLY a JSON object", prompt_text)
+                self.assertIn("prompt", prompt_text)
                 return 0, json.dumps({"text": model_json, "sessionId": "sess-1", "usage": {}}), ""
             if "--print" in args:
+                printed = args[args.index("--print") + 1]
+                self.assertIn(worker.SYSTEM_RULES, printed)
+                self.assertIn("Return ONLY a JSON object", printed)
                 return 0, json.dumps({
                     "conversation_id": "conv-1",
                     "status": "SUCCESS",
@@ -216,6 +269,68 @@ class WorkerMockTests(unittest.TestCase):
         self.assertIn("--input-format", seen["args"])
         self.assertNotIn("--print", seen["args"])
         self.assertIn("paper", seen["stdin"])
+        self.assertIn("Return ONLY a JSON object", seen["stdin"])
+
+    def test_grok_failure_logs_sanitized_detail_and_retries_once(self):
+        model_json = json.dumps({
+            "citation_accuracy": 8,
+            "originality": 7,
+            "methodology": 9,
+            "summary": "ok",
+            "citations": [],
+        })
+        grok_calls = {"n": 0}
+
+        def fake_cli(args, **kwargs):
+            if args[1:] == ["usage", "--json"] and args[0] == worker.GROK_BIN:
+                return 1, "", "Error: `grok usage` can't show your plan's usage here yet. Run /usage inside grok instead."
+            if args[1:3] == ["sessions", "delete"]:
+                return 0, "", ""
+            if args[0] == worker.GROK_BIN:
+                grok_calls["n"] += 1
+                self.assertNotIn("--system-prompt-file", args)
+                if grok_calls["n"] == 1:
+                    return 2, "The paper is interesting and I cannot score it.", "warning: replaced system prompt"
+                return 0, json.dumps({"text": "```json\n" + model_json + "\n```", "sessionId": "sess-retry", "usage": {}}), ""
+            raise AssertionError(args)
+
+        with mock.patch.object(worker, "run_cli", side_effect=fake_cli):
+            result = worker.call_model("grok:grok-4.7", "prompt")
+        self.assertEqual(result["scores"]["citation_accuracy"], 8)
+        self.assertEqual(grok_calls["n"], 2)
+
+        def always_fail(args, **kwargs):
+            if args[1:] == ["usage", "--json"] and args[0] == worker.GROK_BIN:
+                return 1, "", "Error: `grok usage` can't show your plan's usage here yet. Run /usage inside grok instead."
+            if args[1:3] == ["sessions", "delete"]:
+                return 0, "", ""
+            if args[0] == worker.GROK_BIN:
+                return 2, "plain prose instead of JSON " + ("paper text " * 80), "cli exploded"
+            raise AssertionError(args)
+
+        with mock.patch.object(worker, "run_cli", side_effect=always_fail):
+            with self.assertRaises(worker.PendingRetry) as raised:
+                worker.call_model("grok:grok-4.7", "secret paper body that must not flood the log")
+        message = str(raised.exception)
+        self.assertIn("exit 2", message)
+        self.assertIn("cli exploded", message)
+        self.assertLess(len(message), 700)
+        self.assertNotIn("secret paper body that must not flood the log", message)
+
+        def prose_success(args, **kwargs):
+            if args[1:] == ["usage", "--json"] and args[0] == worker.GROK_BIN:
+                return 1, "", "Error: `grok usage` can't show your plan's usage here yet. Run /usage inside grok instead."
+            if args[1:3] == ["sessions", "delete"]:
+                return 0, "", ""
+            if args[0] == worker.GROK_BIN:
+                return 0, json.dumps({"text": "I would score originality highly.", "sessionId": "sess-prose", "usage": {}}), ""
+            raise AssertionError(args)
+
+        with mock.patch.object(worker, "run_cli", side_effect=prose_success):
+            with self.assertRaises(worker.PendingRetry) as raised:
+                worker.call_model("grok:grok-4.7", "prompt")
+        self.assertIn("did not return JSON", str(raised.exception))
+        self.assertIn("exit 0", str(raised.exception))
 
     def test_process_job_uses_mocked_models_and_asks_a_third_after_disagreement(self):
         paper = {
