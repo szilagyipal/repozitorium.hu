@@ -29,7 +29,7 @@ const {
   modelsDisagree,
   mergeFindings,
 } = require('./screening');
-const { layout, paperList, scoreTable, statusLabel } = require('./html');
+const { layout, paperList, scoreTable, statusLabel, detailedAnalysis } = require('./html');
 const { anchor, linkifyEscaped } = require('./links');
 const { createSafeFetcher, SafeFetchError } = require('./safe-fetch');
 const { discoverPublications, materializeCandidate, optionalHttpUrl, safeHttpUrl } = require('./import-publications');
@@ -256,6 +256,15 @@ async function createApp(options = {}) {
     return rows[0] || null;
   }
 
+  async function loadPublicScores(paperId) {
+    const rows = await query(
+      `SELECT citation_accuracy, originality, methodology, overall
+       FROM screening_results WHERE paper_id = :id`,
+      { id: paperId }
+    );
+    return rows[0] || null;
+  }
+
   async function finalizeScreening(job, paper) {
     const runs = await query(`SELECT * FROM screening_model_runs WHERE job_id = :id ORDER BY id`, { id: job.id });
     if (runs.length < 2) return;
@@ -409,7 +418,7 @@ async function createApp(options = {}) {
           csrf: req.session ? req.session.csrf_token : '', body: `<h1>${escapeHtml(t(req.locale, 'notFound'))}</h1>`,
         }));
       }
-      const result = await loadResult(paper.id);
+      const result = await loadPublicScores(paper.id);
       const example = paper.is_example ? `<p class="meta">${escapeHtml(t(req.locale, 'exampleBadge'))}</p>` : '';
       const doiHref = paper.doi ? `https://doi.org/${paper.doi.replace(/^https?:\/\/doi.org\//, '')}` : '';
       const doi = paper.doi
@@ -1249,9 +1258,11 @@ async function createApp(options = {}) {
       const jobRows = await query(`SELECT * FROM screening_jobs WHERE paper_id = :id ORDER BY id DESC`, { id: paper.id });
       const job = jobRows[0];
       const runs = job
-        ? await query(`SELECT model_name, citation_accuracy, originality, methodology FROM screening_model_runs WHERE job_id = :id`, {
-            id: job.id,
-          })
+        ? await query(
+            `SELECT model_name, citation_accuracy, originality, methodology, findings_json
+             FROM screening_model_runs WHERE job_id = :id ORDER BY id`,
+            { id: job.id }
+          )
         : [];
       const unpublished = !['published', 'withdrawn'].includes(paper.status);
       const authorsValue = authorList(paper).join(', ');
@@ -1317,10 +1328,16 @@ async function createApp(options = {}) {
           ${
             paper.status === 'draft'
               ? ''
-              : `<h2>${escapeHtml(t(req.locale, 'reviewTitle'))}</h2>
+              : `<h2>${escapeHtml(t(req.locale, paper.status === 'published' ? 'reviewTitlePublished' : 'reviewTitle'))}</h2>
+          ${
+            paper.status === 'published'
+              ? `<p class="meta">${escapeHtml(t(req.locale, 'reviewPublishedNote'))}</p>`
+              : ''
+          }
           ${scoreTable(req.locale, result)}
           <h2>${escapeHtml(t(req.locale, 'modelRuns'))}</h2>
-          <ul>${runs.map((run) => `<li>${escapeHtml(run.model_name)}: ${escapeHtml(run.citation_accuracy)} / ${escapeHtml(run.originality)} / ${escapeHtml(run.methodology)}</li>`).join('')}</ul>`
+          <ul>${runs.map((run) => `<li>${escapeHtml(run.model_name)}: ${escapeHtml(run.citation_accuracy)} / ${escapeHtml(run.originality)} / ${escapeHtml(run.methodology)}</li>`).join('')}</ul>
+          ${detailedAnalysis(req.locale, runs)}`
           }
           ${
             paper.status === 'awaiting_author'

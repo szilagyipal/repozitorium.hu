@@ -170,6 +170,13 @@ h3 {
   margin: var(--space-0) var(--space-0) var(--space-100);
 }
 
+h4 {
+  font-size: 1rem;
+  line-height: 1.5;
+  font-weight: 600;
+  margin: var(--space-300) var(--space-0) var(--space-100);
+}
+
 p, li, ul, ol, dl, dd, figure { margin: var(--space-0); }
 
 p { max-width: var(--measure); }
@@ -389,6 +396,66 @@ button.primary:hover, .button:hover { background: var(--color-accent-hover); }
   padding: var(--space-150) var(--space-200);
   border-bottom: 0.0625rem solid var(--color-line);
   font-variant-numeric: tabular-nums;
+}
+
+.author-analysis { margin-block-start: var(--space-200); }
+
+.model-analysis {
+  padding-block: var(--space-300);
+  border-bottom: 0.0625rem solid var(--color-line);
+}
+
+.model-analysis h3 { margin-block-end: var(--space-100); }
+
+.model-analysis p { max-width: var(--measure); }
+
+.concern-list,
+.citation-list {
+  margin: var(--space-0);
+  padding-inline-start: var(--space-300);
+}
+
+.citation-list {
+  list-style: none;
+  padding-inline-start: var(--space-0);
+}
+
+.concern-list li + li,
+.citation-item + .citation-item { margin-block-start: var(--space-200); }
+
+.citation-breakdown { margin-block-start: var(--space-300); }
+
+.citation-breakdown summary {
+  cursor: pointer;
+  font-weight: 500;
+  min-height: 3rem;
+  display: flex;
+  align-items: center;
+}
+
+.citation-item p { max-width: var(--measure); }
+
+.citation-item a {
+  min-height: 3rem;
+  display: inline-flex;
+  align-items: center;
+}
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-025) var(--space-100);
+  border: 0.0625rem solid var(--color-line);
+  border-radius: var(--radius);
+  font-size: 0.875rem;
+  line-height: 1.43;
+  color: var(--color-muted);
+}
+
+.status-invalid,
+.status-retracted {
+  color: #8b1e1e;
+  border-color: #8b1e1e;
 }
 
 .site-footer {
