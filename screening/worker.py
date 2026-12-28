@@ -48,18 +48,35 @@ MAX_PAPER_CHARS = int(os.environ.get("SCREENING_MAX_PAPER_CHARS", "60000"))
 MAX_SOURCE_CHARS = int(os.environ.get("SCREENING_MAX_SOURCE_CHARS", "9000"))
 MAX_TOTAL_SOURCE_CHARS = int(os.environ.get("SCREENING_MAX_TOTAL_SOURCE_CHARS", "120000"))
 HTTP_TIMEOUT = int(os.environ.get("SCREENING_HTTP_TIMEOUT", "45"))
-MODEL_TIMEOUT = int(os.environ.get("SCREENING_MODEL_TIMEOUT", "240"))
+MODEL_TIMEOUT = int(os.environ.get("SCREENING_MODEL_TIMEOUT", "660"))
+GROK_BIN = os.environ.get("GROK_BIN", os.path.expanduser("~/.grok/bin/grok"))
+AGY_BIN = os.environ.get("AGY_BIN", "/Applications/Gemini.app/Contents/Helpers/agy")
+ARG_SAFE_BYTES = int(os.environ.get("SCREENING_ARG_SAFE_BYTES", "100000"))
 
 PRIMARY_MODELS = [
-    os.environ.get("SCREENING_MODEL_1", "gemini:gemini-3.5-flash-lite"),
-    os.environ.get("SCREENING_MODEL_2", "nvidia:nvidia/nemotron-3.5-lightning-30b-a3b"),
+    os.environ.get("SCREENING_MODEL_1", "grok:grok-4.7-build"),
+    os.environ.get("SCREENING_MODEL_2", "antigravity:gemini-helium-high"),
 ]
 THIRD_MODELS = [
-    m.strip() for m in os.environ.get("SCREENING_MODEL_3", "nvidia:qwen/qwen4-35b-a3b,gemini:gemini-3.6-flash").split(",") if m.strip()
+    m.strip() for m in os.environ.get("SCREENING_MODEL_3", "antigravity:gemini-4-neon-high").split(",") if m.strip()
 ]
 
 CATEGORIES = ("citation_accuracy", "originality", "methodology")
-SECRET_ENV = ("GEMINI_API_KEY", "NVIDIA_API_KEY", "HF_TOKEN", "OPENALEX_API_KEY", "CORE_API_KEY")
+SECRET_ENV = (
+    "SCREENING_API_TOKEN",
+    "GEMINI_API_KEY",
+    "NVIDIA_API_KEY",
+    "HF_TOKEN",
+    "OPENALEX_API_KEY",
+    "CORE_API_KEY",
+    "GOOGLE_API_KEY",
+    "XAI_API_KEY",
+)
+GROK_DISALLOWED_TOOLS = (
+    "run_terminal_cmd,read_file,grep,list_dir,write,search_replace,web_search,web_fetch,"
+    "Agent,task,todo_write,lsp,image_gen,CallMcpTool,GetMcpTools,FetchMcpResource,ListMcpResources"
+)
+CHILD_ENV_KEYS = ("HOME", "PATH", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "GROK_HOME")
 
 
 def log(msg) -> None:
@@ -706,92 +723,269 @@ def extract_json(text: str) -> dict:
     raise ValueError("model did not return JSON")
 
 
-def call_gemini(model: str, prompt: str):
-    key = os.environ.get("GEMINI_API_KEY", "")
-    if not key:
-        raise RuntimeError("GEMINI_API_KEY missing")
-    body = {
-        "systemInstruction": {"parts": [{"text": SYSTEM_RULES}]},
-        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2, "maxOutputTokens": 8000},
-    }
-    status, _, resp = http(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                           method="POST", headers={"x-goog-api-key": key, "Content-Type": "application/json"},
-                           data=json.dumps(body).encode(), timeout=MODEL_TIMEOUT)
-    if status != 200:
-        raise RuntimeError(f"gemini {model} HTTP {status}: {resp[:200].decode('utf-8', 'replace')}")
-    d = json.loads(resp)
-    cand = (d.get("candidates") or [{}])[0]
-    text = "".join(p.get("text", "") for p in (cand.get("content") or {}).get("parts", []) if not p.get("thought"))
-    usage = d.get("usageMetadata") or {}
-    return text, {"prompt_tokens": usage.get("promptTokenCount"), "completion_tokens": usage.get("candidatesTokenCount")}
+class PendingRetry(RuntimeError):
+    """Quota exhausted or CLI failure. Leave the paper pending."""
 
 
-def call_nvidia(model: str, prompt: str):
-    key = os.environ.get("NVIDIA_API_KEY", "")
-    if not key:
-        raise RuntimeError("NVIDIA_API_KEY missing")
-    body = {
-        "model": model,
-        "messages": [{"role": "system", "content": SYSTEM_RULES}, {"role": "user", "content": prompt}],
-        "temperature": 0.2,
-        "max_tokens": 12000,
-    }
-    status, _, resp = http("https://integrate.api.nvidia.com/v1/chat/completions", method="POST",
-                           headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-                           data=json.dumps(body).encode(), timeout=MODEL_TIMEOUT)
-    if status != 200:
-        raise RuntimeError(f"nvidia {model} HTTP {status}: {resp[:200].decode('utf-8', 'replace')}")
-    d = json.loads(resp)
-    msg = d["choices"][0]["message"]
-    text = msg.get("content") or ""
-    if not text.strip() and msg.get("reasoning_content"):
-        text = msg["reasoning_content"]
-    return text, d.get("usage") or {}
+def child_env() -> dict:
+    env = {}
+    for key in CHILD_ENV_KEYS:
+        if key in os.environ:
+            env[key] = os.environ[key]
+    env.setdefault("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+    env.setdefault("HOME", os.path.expanduser("~"))
+    return env
+
+
+def run_cli(args, *, cwd, stdin_text=None, timeout=MODEL_TIMEOUT):
+    try:
+        completed = subprocess.run(
+            args,
+            cwd=cwd,
+            env=child_env(),
+            input=None if stdin_text is None else stdin_text.encode("utf-8"),
+            capture_output=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise PendingRetry(f"CLI timed out: {args[0]}") from exc
+    stdout = (completed.stdout or b"").decode("utf-8", "replace")
+    stderr = (completed.stderr or b"").decode("utf-8", "replace")
+    return completed.returncode, stdout, stderr
+
+
+def quota_exhausted(text: str) -> bool:
+    lowered = (text or "").lower()
+    markers = (
+        "quota exhausted",
+        "quota exceeded",
+        "limit reached",
+        "no remaining",
+        "remaining\": 0",
+        "remaining\":0",
+        "remaining_fraction\": 0",
+        "remaining_fraction\":0",
+    )
+    if any(marker in lowered for marker in markers):
+        return True
+    return re.search(r"(?<![0-9])0(?:\.0+)?%", lowered) is not None
+
+
+def check_grok_quota() -> None:
+    code, stdout, stderr = run_cli([GROK_BIN, "usage", "--json"], cwd=tempfile.gettempdir(), timeout=60)
+    combined = stdout + "\n" + stderr
+    if code != 0:
+        raise PendingRetry("Grok quota check failed")
+    if quota_exhausted(combined):
+        raise PendingRetry("Grok subscription quota is exhausted")
+
+
+def check_antigravity_ready() -> None:
+    code, stdout, stderr = run_cli([AGY_BIN, "login", "--status"], cwd=tempfile.gettempdir(), timeout=60)
+    if code != 0:
+        raise PendingRetry("Antigravity is not signed in")
+    code, stdout, stderr = run_cli([AGY_BIN, "usage", "--json"], cwd=tempfile.gettempdir(), timeout=60)
+    combined = stdout + "\n" + stderr
+    if code != 0:
+        raise PendingRetry("Antigravity quota check failed")
+    if quota_exhausted(combined):
+        raise PendingRetry("Antigravity subscription quota is exhausted")
+
+
+def cli_text(payload: dict) -> str:
+    for key in ("text", "response", "result", "output"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return value
+        if isinstance(value, dict):
+            nested = cli_text(value)
+            if nested:
+                return nested
+    return ""
+
+
+def parse_cli_json(stdout: str) -> dict:
+    text = (stdout or "").strip()
+    if not text:
+        raise ValueError("CLI returned no output")
+    try:
+        payload = json.loads(text)
+    except Exception:
+        payload = extract_json(text)
+    if not isinstance(payload, dict):
+        raise ValueError("CLI JSON was not an object")
+    if all(key in payload for key in CATEGORIES):
+        return payload
+    inner = cli_text(payload)
+    if not inner:
+        raise ValueError("CLI JSON did not contain model text")
+    return extract_json(inner)
+
+
+def validate_screening_json(parsed: dict) -> dict:
+    if not isinstance(parsed, dict):
+        raise ValueError("model JSON must be an object")
+    scores = {}
+    for category in CATEGORIES:
+        if category not in parsed:
+            raise ValueError(f"missing {category}")
+        value = float(parsed[category])
+        if not 1 <= value <= 10:
+            raise ValueError(f"{category} out of range: {value}")
+        scores[category] = round(value, 2)
+    if "citations" in parsed and not isinstance(parsed["citations"], list):
+        raise ValueError("citations must be a list")
+    return scores
+
+
+def delete_grok_session(session_id: str) -> None:
+    if not session_id:
+        return
+    run_cli([GROK_BIN, "sessions", "delete", session_id], cwd=tempfile.gettempdir(), timeout=60)
+
+
+def delete_agy_conversation(conversation_id: str) -> None:
+    if not conversation_id:
+        return
+    run_cli([AGY_BIN, "conversations", "clean", conversation_id, "--yes"], cwd=tempfile.gettempdir(), timeout=60)
+
+
+def call_grok(model: str, prompt: str):
+    check_grok_quota()
+    with tempfile.TemporaryDirectory(prefix="repozitorium-grok-") as tmp:
+        prompt_path = os.path.join(tmp, "prompt.txt")
+        rules_path = os.path.join(tmp, "rules.txt")
+        with open(prompt_path, "w", encoding="utf-8") as handle:
+            handle.write(prompt)
+        with open(rules_path, "w", encoding="utf-8") as handle:
+            handle.write(SYSTEM_RULES)
+        args = [
+            GROK_BIN,
+            "--prompt-file", prompt_path,
+            "--system-prompt-file", rules_path,
+            "--model", model,
+            "--output-format", "json",
+            "--sandbox", "strict",
+            "--permission-mode", "dontAsk",
+            "--disable-web-search",
+            "--no-memory",
+            "--no-subagents",
+            "--max-turns", "3",
+            "--disallowed-tools", GROK_DISALLOWED_TOOLS,
+        ]
+        code, stdout, stderr = run_cli(args, cwd=tmp)
+        session_id = ""
+        try:
+            envelope = json.loads(stdout) if stdout.strip().startswith("{") else {}
+            session_id = str(envelope.get("sessionId") or "")
+        except Exception:
+            envelope = {}
+        try:
+            if code != 0 or quota_exhausted(stdout + "\n" + stderr):
+                raise PendingRetry(f"grok {model} failed")
+            parsed = parse_cli_json(stdout)
+            usage = envelope.get("usage") or envelope.get("modelUsage") or {}
+            return parsed, usage
+        finally:
+            delete_grok_session(session_id)
+
+
+def call_antigravity(model: str, prompt: str):
+    check_antigravity_ready()
+    full_prompt = SYSTEM_RULES + "\n\n" + prompt
+    with tempfile.TemporaryDirectory(prefix="repozitorium-agy-") as tmp:
+        prompt_path = os.path.join(tmp, "prompt.txt")
+        with open(prompt_path, "w", encoding="utf-8") as handle:
+            handle.write(full_prompt)
+        use_stdin = len(full_prompt.encode("utf-8")) > ARG_SAFE_BYTES
+        if use_stdin:
+            args = [
+                AGY_BIN,
+                "--model", model,
+                "--mode", "plan",
+                "--sandbox",
+                "--disable-slash-commands",
+                "--input-format", "stream-json",
+                "--output-format", "stream-json",
+                "--print-timeout", "10m",
+            ]
+            stdin_text = json.dumps({"event": "user", "message": {"content": full_prompt}}, ensure_ascii=False) + "\n"
+        else:
+            args = [
+                AGY_BIN,
+                "--print", full_prompt,
+                "--model", model,
+                "--mode", "plan",
+                "--sandbox",
+                "--disable-slash-commands",
+                "--output-format", "json",
+                "--print-timeout", "10m",
+            ]
+            stdin_text = None
+        code, stdout, stderr = run_cli(args, cwd=tmp, stdin_text=stdin_text)
+        conversation_id = ""
+        usage = {}
+        response_text = stdout
+        try:
+            if use_stdin:
+                for line in stdout.splitlines():
+                    try:
+                        event = json.loads(line)
+                    except Exception:
+                        continue
+                    result = event.get("result") if isinstance(event, dict) else None
+                    if isinstance(result, dict):
+                        conversation_id = str(result.get("conversation_id") or conversation_id)
+                        usage = result.get("usage") or usage
+                        response_text = result.get("response") or response_text
+            else:
+                envelope = json.loads(stdout) if stdout.strip().startswith("{") else {}
+                conversation_id = str(envelope.get("conversation_id") or "")
+                usage = envelope.get("usage") or {}
+                response_text = envelope.get("response") or stdout
+            if code != 0 or quota_exhausted(stdout + "\n" + stderr):
+                raise PendingRetry(f"antigravity {model} failed")
+            parsed = parse_cli_json(response_text if isinstance(response_text, str) else stdout)
+            return parsed, usage
+        finally:
+            delete_agy_conversation(conversation_id)
 
 
 def call_model(spec: str, prompt: str) -> dict:
+    if ":" not in spec:
+        raise PendingRetry(f"invalid model spec {spec}")
     provider, model = spec.split(":", 1)
-    last_err = None
-    for attempt in range(3):
-        try:
-            t0 = time.time()
-            if provider == "gemini":
-                text, usage = call_gemini(model, prompt)
-            elif provider == "nvidia":
-                text, usage = call_nvidia(model, prompt)
-            else:
-                raise RuntimeError(f"unknown provider {provider}")
-            parsed = extract_json(text)
-            scores = {}
-            for c in CATEGORIES:
-                v = float(parsed.get(c))
-                if not 1 <= v <= 10:
-                    raise ValueError(f"{c} out of range: {v}")
-                scores[c] = round(v, 2)
-            return {"spec": spec, "provider": provider, "model": model, "scores": scores, "parsed": parsed,
-                    "usage": usage, "seconds": round(time.time() - t0, 1)}
-        except Exception as e:
-            last_err = e
-            log(f"  model {spec} attempt {attempt + 1} failed: {e}")
-            time.sleep(5 * (attempt + 1))
-    raise RuntimeError(f"model {spec} failed: {last_err}")
+    if provider not in ("grok", "antigravity"):
+        raise PendingRetry(f"unsupported provider {provider}")
+    t0 = time.time()
+    try:
+        if provider == "grok":
+            parsed, usage = call_grok(model, prompt)
+        else:
+            parsed, usage = call_antigravity(model, prompt)
+        scores = validate_screening_json(parsed)
+    except PendingRetry:
+        raise
+    except Exception as exc:
+        raise PendingRetry(f"model {spec} failed: {exc}") from exc
+    return {
+        "spec": spec,
+        "provider": provider,
+        "model": model,
+        "scores": scores,
+        "parsed": parsed,
+        "usage": usage,
+        "seconds": round(time.time() - t0, 1),
+    }
 
 
-def run_slot(candidates: list, prompt: str, used: set) -> dict:
-    errors = []
-    for spec in candidates:
-        spec = spec.strip()
-        if not spec or spec in used:
-            continue
-        try:
-            r = call_model(spec, prompt)
-            used.add(spec)
-            log(f"  model {spec}: {r['scores']} ({r['seconds']} s, usage {r['usage']})")
-            return r
-        except Exception as e:
-            errors.append(str(e))
-    raise RuntimeError("no model in slot succeeded: " + " | ".join(errors))
+def run_slot(spec: str, prompt: str, used: set) -> dict:
+    if not spec or spec in used:
+        raise PendingRetry(f"model slot unavailable: {spec}")
+    result = call_model(spec, prompt)
+    used.add(spec)
+    log(f"  model {spec}: {result['scores']} ({result['seconds']} s, usage {result['usage']})")
+    return result
 
 
 # ---------------------------------------------------------------- scoring and submission
@@ -845,7 +1039,7 @@ def model_findings(result: dict, evidence: list, refs_source: str) -> dict:
 
 
 def submit(site: Site, job_id, result: dict, findings: dict) -> dict:
-    payload = {"model_name": result["spec"], "model_channel": "direct", **result["scores"], "findings": findings}
+    payload = {"model_name": result["spec"], "model_channel": "local-computer", **result["scores"], "findings": findings}
     return site.submit_model(job_id, payload)
 
 
@@ -912,11 +1106,9 @@ def process_job(site: Site, job_summary: dict, threshold: float) -> dict:
     evidence = build_evidence(refs, paper_text)
     prompt = evidence_prompt(paper, paper_text, evidence, refs_source)
 
-    slot_candidates = [PRIMARY_MODELS[0], PRIMARY_MODELS[1]] + THIRD_MODELS
     while len(runs) < 2:
-        idx = len(runs)
-        cands = [slot_candidates[idx]] + [c for c in slot_candidates if c != slot_candidates[idx]]
-        result = run_slot(cands, prompt, used)
+        spec = PRIMARY_MODELS[len(runs)]
+        result = run_slot(spec, prompt, used)
         resp = submit(site, job_id, result, model_findings(result, evidence, refs_source))
         report["models"].append({"model": result["spec"], "scores": result["scores"], "usage": result["usage"]})
         runs = site.job(job_id)["runs"]
@@ -925,7 +1117,7 @@ def process_job(site: Site, job_summary: dict, threshold: float) -> dict:
     status = site.job(job_id)["job"]["status"]
     if len(runs) == 2 and status == "awaiting_third_model":
         log(f"  substantial disagreement between first two models (max diff {max_disagreement(runs[:2])}); asking a third model")
-        result = run_slot(THIRD_MODELS + PRIMARY_MODELS, prompt, used)
+        result = run_slot(THIRD_MODELS[0], prompt, used)
         resp = submit(site, job_id, result, model_findings(result, evidence, refs_source))
         report["models"].append({"model": result["spec"], "scores": result["scores"], "usage": result["usage"], "role": "third"})
         status = resp["job"]["status"]
@@ -1054,6 +1246,9 @@ def main():
                     continue
                 try:
                     results["jobs"].append(process_job(site, j, threshold))
+                except PendingRetry as e:
+                    log(f"job {j['id']} left pending: {e}")
+                    results["jobs"].append({"job_id": j["id"], "pending": True, "error": str(e)})
                 except Exception as e:
                     log(f"job {j['id']} failed: {e}")
                     results["jobs"].append({"job_id": j["id"], "error": str(e)})

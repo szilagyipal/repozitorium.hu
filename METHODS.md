@@ -24,13 +24,15 @@ The repository includes a screening worker in `screening/worker.py`. It uses the
 
 ### Models and providers
 
-The worker asks at least two distinct models. The current defaults are:
+The worker runs on Pal's Mac mini and asks two distinct models. If they disagree substantially, it asks a third model. The approved models are:
 
-- First model: Google Gemini, `gemini:gemini-3.5-flash-lite`
-- Second model: NVIDIA, `nvidia:nvidia/nemotron-3.5-lightning-30b-a3b`
-- Third model, used after a substantial disagreement: `nvidia:qwen/qwen4-35b-a3b`, with `gemini:gemini-3.6-flash` as a fallback
+- First screener: Grok 4.7, `grok-4.7-build`, through the official Grok Build CLI
+- Second screener: Gemini Helium High, `gemini-helium-high`, through the official Antigravity CLI and Pal's Google AI Ultra subscription
+- Third model: Gemini Neon High, `gemini-4-neon-high`, also through Antigravity
 
-These defaults can be changed with `SCREENING_MODEL_1`, `SCREENING_MODEL_2`, and `SCREENING_MODEL_3`. A model already used for the same paper is not reused. Model calls go directly to the Gemini and NVIDIA APIs.
+The worker uses only those subscription CLIs. It does not call the paid Gemini API or the NVIDIA API, and it does not fall back to another provider. If a quota is exhausted or a CLI fails, the paper stays pending for a later retry.
+
+Scholarly metadata comes from OpenAlex, with Crossref as a fallback. Open-access full text may come from an OpenAlex open-access PDF or from CORE. Copies Pal has legitimate access to may be placed in a local folder that is not published.
 
 Scholarly metadata comes from OpenAlex, with Crossref as a fallback. Open-access full text may come from an OpenAlex open-access PDF or from CORE. Copies Pal has legitimate access to may be placed in a local folder that is not published.
 

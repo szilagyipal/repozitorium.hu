@@ -63,9 +63,9 @@ Rules enforced by the app:
 - If they still disagree, the paper is referred to Pal.
 - Results stay private until the author confirms publication.
 
-`model_channel` may be `direct`, `application`, or `local-computer`. The included worker submits `direct`.
+`model_channel` may be `direct`, `application`, or `local-computer`. The included worker submits `local-computer`.
 
-The worker's default models are Gemini `gemini-3.5-flash-lite`, NVIDIA `nvidia/nemotron-3.5-lightning-30b-a3b`, and, when a third model is required, NVIDIA `qwen/qwen4-35b-a3b` or Gemini `gemini-3.6-flash`.
+The worker's models are Grok 4.7 `grok-4.7-build`, Gemini Helium High `gemini-helium-high`, and, when a third model is required, Gemini Neon High `gemini-4-neon-high`.
 
 ## Rechecks
 

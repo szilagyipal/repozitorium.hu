@@ -67,9 +67,7 @@ class WorkerMockTests(unittest.TestCase):
         parsed = worker.extract_json('```json\n{"citation_accuracy": 8, "originality": 7, "methodology": 6}\n```')
         self.assertEqual(parsed["originality"], 7)
 
-    def test_gemini_and_nvidia_calls_are_mocked(self):
-        os.environ["GEMINI_API_KEY"] = "gemini-test-key"
-        os.environ["NVIDIA_API_KEY"] = "nvidia-test-key"
+    def test_cli_calls_are_mocked_and_do_not_use_paid_apis(self):
         model_json = json.dumps({
             "citation_accuracy": 8,
             "originality": 7,
@@ -77,21 +75,88 @@ class WorkerMockTests(unittest.TestCase):
             "summary": "ok",
             "citations": [],
         })
+        calls = []
 
-        def fake_http(url, **kwargs):
-            if "generativelanguage.googleapis.com" in url:
-                body = {"candidates": [{"content": {"parts": [{"text": model_json}]}}], "usageMetadata": {}}
-                return 200, {}, json.dumps(body).encode()
-            if "integrate.api.nvidia.com" in url:
-                body = {"choices": [{"message": {"content": model_json}}], "usage": {}}
-                return 200, {}, json.dumps(body).encode()
-            raise AssertionError(f"unexpected URL {url}")
+        def fake_cli(args, **kwargs):
+            calls.append(args)
+            self.assertNotIn("--always-approve", args)
+            self.assertNotIn("--dangerously-skip-permissions", args)
+            self.assertNotIn("GEMINI_API_KEY", kwargs.get("cwd", ""))
+            if args[1:3] == ["usage", "--json"] or args[1:] == ["login", "--status"]:
+                return 0, '{"remaining":"40%"}', ""
+            if args[1:3] == ["sessions", "delete"] or args[1:3] == ["conversations", "clean"]:
+                return 0, "", ""
+            if args[0] == worker.GROK_BIN:
+                self.assertIn("--prompt-file", args)
+                self.assertIn("--sandbox", args)
+                self.assertIn("strict", args)
+                self.assertIn("dontAsk", args)
+                return 0, json.dumps({"text": model_json, "sessionId": "sess-1", "usage": {}}), ""
+            if "--print" in args:
+                return 0, json.dumps({
+                    "conversation_id": "conv-1",
+                    "status": "SUCCESS",
+                    "response": model_json,
+                    "usage": {},
+                }), ""
+            raise AssertionError(args)
 
-        with mock.patch.object(worker, "http", side_effect=fake_http):
-            gemini = worker.call_model("gemini:gemini-3.5-flash-lite", "prompt")
-            nvidia = worker.call_model("nvidia:nvidia/nemotron-3.5-lightning-30b-a3b", "prompt")
-        self.assertEqual(gemini["scores"]["citation_accuracy"], 8)
-        self.assertEqual(nvidia["scores"]["methodology"], 9)
+        with mock.patch.object(worker, "run_cli", side_effect=fake_cli):
+            grok = worker.call_model("grok:grok-4.7-build", "prompt")
+            helium = worker.call_model("antigravity:gemini-helium-high", "prompt")
+        self.assertEqual(grok["scores"]["citation_accuracy"], 8)
+        self.assertEqual(helium["scores"]["methodology"], 9)
+        self.assertTrue(any(call[1:3] == ["sessions", "delete"] for call in calls))
+        self.assertTrue(any(call[1:3] == ["conversations", "clean"] for call in calls))
+        with self.assertRaises(worker.PendingRetry):
+            worker.call_model("gemini:gemini-3.5-flash-lite", "prompt")
+        with self.assertRaises(worker.PendingRetry):
+            worker.call_model("nvidia:nvidia/nemotron-3.5-lightning-30b-a3b", "prompt")
+
+    def test_quota_exhaustion_leaves_the_call_pending(self):
+        def fake_cli(args, **kwargs):
+            if args[1:3] == ["usage", "--json"]:
+                return 0, '{"remaining":"0%"}', ""
+            raise AssertionError("model CLI should not run after quota exhaustion")
+
+        with mock.patch.object(worker, "run_cli", side_effect=fake_cli):
+            with self.assertRaises(worker.PendingRetry):
+                worker.call_model("grok:grok-4.7-build", "prompt")
+
+    def test_incomplete_model_json_is_rejected(self):
+        with self.assertRaises(ValueError):
+            worker.validate_screening_json({"citation_accuracy": 8, "originality": 7})
+
+    def test_long_antigravity_prompt_uses_stdin(self):
+        model_json = json.dumps({
+            "citation_accuracy": 8,
+            "originality": 7,
+            "methodology": 9,
+            "summary": "ok",
+            "citations": [],
+        })
+        seen = {}
+
+        def fake_cli(args, **kwargs):
+            if args[1:] == ["login", "--status"] or args[1:3] == ["usage", "--json"]:
+                return 0, '{"remaining":"50%"}', ""
+            if args[1:3] == ["conversations", "clean"]:
+                return 0, "", ""
+            seen["args"] = args
+            seen["stdin"] = kwargs.get("stdin_text")
+            line = json.dumps({
+                "event": "result",
+                "result": {"conversation_id": "conv-long", "status": "SUCCESS", "response": model_json, "usage": {}},
+            })
+            return 0, line, ""
+
+        long_prompt = "paper " * 30000
+        with mock.patch.object(worker, "run_cli", side_effect=fake_cli):
+            result = worker.call_model("antigravity:gemini-helium-high", long_prompt)
+        self.assertEqual(result["scores"]["originality"], 7)
+        self.assertIn("--input-format", seen["args"])
+        self.assertNotIn("--print", seen["args"])
+        self.assertIn("paper", seen["stdin"])
 
     def test_process_job_uses_mocked_models_and_asks_a_third_after_disagreement(self):
         paper = {
@@ -151,7 +216,10 @@ class WorkerMockTests(unittest.TestCase):
         self.assertEqual(len(report["models"]), 3)
         self.assertEqual(report["models"][2]["role"], "third")
         self.assertEqual(report["status_after"], "completed")
-        self.assertEqual(len({item["model"] for item in report["models"]}), 3)
+        self.assertEqual(
+            [item["model"] for item in report["models"]],
+            ["grok:grok-4.7-build", "antigravity:gemini-helium-high", "antigravity:gemini-4-neon-high"],
+        )
 
     def test_scanned_pdf_without_text_is_not_screened(self):
         class FakeSite:
@@ -190,11 +258,12 @@ class WorkerMockTests(unittest.TestCase):
         self.assertEqual(submitted["payload"]["recheck_id"], 3)
 
     def test_log_redacts_secrets(self):
-        os.environ["GEMINI_API_KEY"] = "gemini-secret-value"
+        os.environ["SCREENING_API_TOKEN"] = "screening-secret-value"
         with mock.patch("sys.stderr") as stderr:
-            worker.log("using gemini-secret-value and api_key=abcd1234")
+            worker.log("using screening-secret-value and api_key=abcd1234")
         written = "".join(call.args[0] for call in stderr.write.call_args_list)
-        self.assertNotIn("gemini-secret-value", written)
+        self.assertNotIn("screening-secret-value", written)
+        self.assertNotIn("SCREENING_API_TOKEN", worker.child_env())
         self.assertNotIn("abcd1234", written)
         self.assertIn("[redacted]", written)
 

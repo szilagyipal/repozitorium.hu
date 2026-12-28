@@ -4,7 +4,7 @@ These items are not decided. The working version leaves them configurable or mar
 
 ## Screening
 
-The current worker defaults are documented in `METHODS.md`: Gemini and NVIDIA models, with OpenAlex, Crossref, and CORE for scholarly metadata and open-access full text.
+The current worker models are documented in `METHODS.md`: Grok 4.7, Gemini Helium High, and Gemini Neon High, with OpenAlex, Crossref, and CORE for scholarly metadata and open-access full text.
 
 Known limitations of that worker:
 
@@ -14,8 +14,7 @@ Known limitations of that worker:
 
 Still open:
 
-- Whether processing on Pal's computers involves any provider other than the worker's current Gemini, NVIDIA, OpenAlex, Crossref, and CORE services.
-- Whether the worker's current model defaults should stay fixed as available models change.
+- Whether processing on Pal's Mac mini involves any scholarly service other than OpenAlex, Crossref, and CORE. Model screening uses the approved Grok Build and Antigravity subscription CLIs.
 
 ## Privacy and consent
 

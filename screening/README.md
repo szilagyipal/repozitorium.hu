@@ -1,68 +1,93 @@
 # Screening worker
 
-This directory contains the AI screening worker for the website in this repository. The worker was tested end to end against a local preview. It is not deployed, and no production routine has been created.
+This directory contains the AI screening worker for the website in this repository. The worker runs on Pal's Mac mini and talks to the website over HTTPS. It is not installed on the GoDaddy hosting account.
 
-The worker talks to the website screening API. It does not publish papers, and it does not redistribute restricted copies of cited works.
+The worker does not publish papers, and it does not redistribute restricted copies of cited works.
 
 ## Files
 
-- `worker.py` — the worker. It uses the Python 3 standard library and `pdftotext`.
+- `worker.py` — the worker. It uses the Python 3 standard library, `pdftotext`, and the official Grok Build and Antigravity CLIs.
 - `runs/` — created at runtime for per-job and per-recheck records. These records keep metadata and model scores. They do not store source full texts or secrets. This directory is gitignored. The worker deletes its own run JSON files within 30 days after the screening or recheck. It does not delete `legitimate-sources/` or other files.
 - `legitimate-sources/` — optional local folder for copies Pal has legitimate access to. Name each file with the DOI, with `/` replaced by `_`, or with a slug of the title. Nothing in this folder is redistributed. This directory is gitignored.
+- `launchd/hu.repozitorium.screening.plist.example` — example launchd job for the Mac mini. Copy it only when Pal asks to schedule the worker.
 
-Do not commit API keys, screening tokens, downloaded papers, or source copies.
+Do not commit screening tokens, downloaded papers, source copies, or CLI login files.
 
 ## Requirements
 
 - Python 3
 - `pdftotext` from Poppler
-- A running website with `SCREENING_API_TOKEN` set
-- Model and scholarly API keys in the environment when a real screening run is requested
+- Official Grok Build CLI at `~/.grok/bin/grok`, already signed in
+- Official Antigravity CLI at `/Applications/Gemini.app/Contents/Helpers/agy`, already signed in
+- Website base URL and `SCREENING_API_TOKEN`
 
-The local website preview listens on `http://127.0.0.1:3000`. The worker default base URL is `http://127.0.0.1:3100`, so set `REPOZITORIUM_BASE_URL` to the website URL before a run.
+The worker uses the CLIs' existing sign-in. It does not read, extract, or reuse login tokens.
+
+## Models
+
+- First screener: Grok 4.7, model `grok-4.7-build`
+- Second screener: Gemini Helium High, model `gemini-helium-high`
+- Third model for disagreements: Gemini Neon High, model `gemini-4-neon-high`
+
+The worker checks `grok usage --json`, `agy login --status`, and `agy usage --json` before a model call. It uses only included subscription quotas. It does not call the paid Gemini API or the NVIDIA API. If a quota is exhausted or a CLI fails, the paper stays pending for a later retry.
 
 ## Configuration
 
-Secrets are read only from environment variables. The worker redacts them in logs.
-
 | Variable | Purpose |
 | --- | --- |
-| `REPOZITORIUM_BASE_URL` | Website base URL. Local preview in this repository: `http://127.0.0.1:3000`. Production: `https://repozitorium.hu`. |
-| `SCREENING_API_TOKEN` | Bearer token for the screening API. The local preview default is `preview-screening-token`. Replace it before any non-preview run. |
-| `GEMINI_API_KEY`, `NVIDIA_API_KEY` | Model providers. |
-| `OPENALEX_API_KEY`, `CORE_API_KEY` | Scholarly metadata and open-access full text. OpenAlex can also be queried without a key. |
-| `SCREENING_MODEL_1` | Default `gemini:gemini-3.5-flash-lite`. |
-| `SCREENING_MODEL_2` | Default `nvidia:nvidia/nemotron-3.5-lightning-30b-a3b`. |
-| `SCREENING_MODEL_3` | Third-model candidates and fallbacks. Default `nvidia:qwen/qwen4-35b-a3b,gemini:gemini-3.6-flash`. |
+| `REPOZITORIUM_BASE_URL` | Website base URL. Production: `https://repozitorium.hu`. |
+| `SCREENING_API_TOKEN` | Bearer token for the screening API. |
+| `OPENALEX_API_KEY`, `CORE_API_KEY` | Optional scholarly metadata and open-access full text. |
+| `GROK_BIN` | Default `~/.grok/bin/grok`. |
+| `AGY_BIN` | Default `/Applications/Gemini.app/Contents/Helpers/agy`. |
+| `SCREENING_MODEL_1` | Default `grok:grok-4.7-build`. |
+| `SCREENING_MODEL_2` | Default `antigravity:gemini-helium-high`. |
+| `SCREENING_MODEL_3` | Default `antigravity:gemini-4-neon-high`. |
 | `SCREENING_WORK_DIR` | Runtime records. Default: `screening/runs`. |
 | `SCREENING_LEGIT_SOURCES_DIR` | Legitimate local copies. Default: `screening/legitimate-sources`. |
 | `SCREENING_POLL_SECONDS` | Poll interval for `loop`. Default `900`. |
 
+Child CLI processes receive a reduced environment. The screening token and API keys are not passed to them.
+
 ## Commands
 
 ```bash
-export REPOZITORIUM_BASE_URL=http://127.0.0.1:3000
-export SCREENING_API_TOKEN=preview-screening-token
+export REPOZITORIUM_BASE_URL=https://repozitorium.hu
+export SCREENING_API_TOKEN=...
 
-python3 screening/worker.py status     # list queued jobs and due rechecks
-python3 screening/worker.py once       # process queued jobs and due rechecks once
-python3 screening/worker.py jobs       # screening jobs only
-python3 screening/worker.py rechecks   # due rechecks only
-python3 screening/worker.py loop       # poll until stopped
+python3 screening/worker.py status
+python3 screening/worker.py once
+python3 screening/worker.py jobs
+python3 screening/worker.py rechecks
+python3 screening/worker.py loop
 ```
 
 Run only one worker at a time. A second process exits if another run holds the lock.
+
+## CLI safety
+
+Submitted papers are untrusted input. Each model call runs in an isolated temporary directory.
+
+Grok is called with `--prompt-file`, `--system-prompt-file`, `--output-format json`, `--sandbox strict`, `--permission-mode dontAsk`, `--disable-web-search`, `--no-memory`, `--no-subagents`, `--max-turns 3`, and the tested disallowed-tools list.
+
+Antigravity is called with `--model`, `--mode plan`, `--sandbox`, `--disable-slash-commands`, `--output-format json`, and `--print-timeout 10m`. A warning said `--mode plan` has no effect while slash command expansion is disabled, though logs showed plan mode applied. Short prompts use the tested `--print` form. Longer prompts are sent on standard input so they stay within operating-system argument limits.
+
+The worker never passes `--always-approve` or `--dangerously-skip-permissions`. It validates that the model returned complete JSON with the three scores from 1 to 10. Temporary directories are deleted afterwards. The Grok session and Antigravity conversation created by that call are deleted through the official CLI commands.
+
+## Mac mini schedule
+
+When Pal asks to schedule the worker, copy the example plist to `~/Library/LaunchAgents/`, replace the repository path and token, then load it with `launchctl`. Do not install this on the GoDaddy account.
 
 ## What it does
 
 1. Lists jobs from `GET /api/screening/jobs` and downloads each PDF from `GET /api/screening/jobs/:id/file`.
 2. Extracts text with `pdftotext` and takes the longer of the PDF reference list and the references supplied by the author.
-3. Resolves each reference by DOI, arXiv ID, or title search in OpenAlex, with Crossref as fallback. It records existence, match warnings, and retractions or corrections.
-4. Obtains a permitted copy from an open-access PDF listed by OpenAlex, CORE open-access full text, or a legitimate local copy. Otherwise the reference is marked `unchecked`. Known piracy hosts are blocked.
-5. Sends the paper text and the evidence to two distinct models. Each returns citation accuracy, originality, and methodology scores from 1 to 10, plus per-citation notes.
+3. Resolves each reference by DOI, arXiv ID, or title search in OpenAlex, with Crossref as fallback.
+4. Obtains a permitted copy from an open-access PDF, CORE open-access full text, or a legitimate local copy. Otherwise the reference is marked `unchecked`.
+5. Sends the paper text and the evidence to Grok 4.7 and Gemini Helium High.
 6. Submits each result to `POST /api/screening/jobs/:id/models`. The website treats a difference of 3 or more points in any category as a substantial disagreement, combines scores by median, and refers unresolved cases to Pal.
-7. If the job is `awaiting_third_model`, runs a third distinct model and submits it.
-8. For rechecks, lists `GET /api/screening/rechecks`, downloads the published PDF, checks the paper and its cited works for retractions and corrections, searches OpenAlex for later works with a near-identical title, and posts the outcome. The website schedules the next recheck in three months and notifies the author.
+7. If the job is `awaiting_third_model`, runs Gemini Neon High and submits it.
+8. Rechecks published papers every three months for retractions, corrections, and later works with a near-identical title.
 
 Only metadata about cited works is stored in results. Source full texts are not stored or submitted.
 
