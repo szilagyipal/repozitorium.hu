@@ -67,11 +67,11 @@ Run only one worker at a time. A second process exits if another run holds the l
 
 Submitted papers are untrusted input. Each model call runs in an isolated temporary directory.
 
-Grok is called with `--model grok-4.7`, `--prompt-file`, `--system-prompt-file`, `--output-format json`, `--sandbox strict`, `--permission-mode dontAsk`, `--disable-web-search`, `--no-memory`, `--no-subagents`, `--max-turns 3`, and the disallowed-tools list. `GetMcpTools` is omitted because Grok 1.0.116 reports that it names no tool. The other tool restrictions stay in place.
+Grok is called with `--model grok-4.7`, `--prompt-file`, `--output-format json`, `--sandbox strict`, `--permission-mode dontAsk`, `--disable-web-search`, `--no-memory`, `--no-subagents`, `--max-turns 3`, and the disallowed-tools list. The screening rules and required JSON schema are prepended to the prompt file, because `grok-4.7` on Cursor-managed inference ignores `--system-prompt-file`. `GetMcpTools` is omitted because Grok 1.0.116 reports that it names no tool. `lsp` is omitted because that route has no equivalent tool. The other tool restrictions stay in place.
 
 Antigravity is called with `--model`, `--mode plan`, `--sandbox`, `--disable-slash-commands`, `--output-format json`, and `--print-timeout 10m`. A warning said `--mode plan` has no effect while slash command expansion is disabled, though logs showed plan mode applied. Short prompts use the tested `--print` form. Longer prompts are sent on standard input so they stay within operating-system argument limits.
 
-The worker never passes `--always-approve` or `--dangerously-skip-permissions`. It validates that the model returned complete JSON with the three scores from 1 to 10. Temporary directories are deleted afterwards. After every call, successful or failed, the worker deletes the Grok session and Antigravity conversation created by that call. Antigravity cleanup uses `agy conversations clean --yes <id>`. The worker also removes the Grok `prompt_history.jsonl` and session folder that belong to that call's temporary directory, the Antigravity `brain/<id>` transcript folder, and that conversation's entry in `last_conversations.json`. Cleanup failures are logged without paper text.
+The worker never passes `--always-approve` or `--dangerously-skip-permissions`. It validates that the model returned complete JSON with the three scores from 1 to 10. If a model call exits non-zero or returns prose instead of JSON, the worker retries that call once and logs a short sanitized reason with the exit code and a brief stdout or stderr snippet. Temporary directories are deleted afterwards. After every call, successful or failed, the worker deletes the Grok session and Antigravity conversation created by that call. Antigravity cleanup uses `agy conversations clean --yes <id>`. The worker also removes the Grok `prompt_history.jsonl` and session folder that belong to that call's temporary directory, the Antigravity `brain/<id>` transcript folder, and that conversation's entry in `last_conversations.json`. Cleanup failures are logged without paper text.
 
 These CLIs share storage with personal use. The worker does not rewrite `~/.grok/session_search.sqlite` or `conversation_summaries.db`, because changing those shared databases could damage unrelated conversations. After deletion, leftover bytes of the removed row can remain inside those database files. CLI logs may still contain conversation ids, but not the paper text. Credentials are not read or deleted.
 
@@ -82,11 +82,11 @@ When Pal asks to schedule the worker, copy the example plist to `~/Library/Launc
 ## What it does
 
 1. Lists jobs from `GET /api/screening/jobs` and downloads each PDF from `GET /api/screening/jobs/:id/file`.
-2. Extracts text with `pdftotext` when available, otherwise with PyMuPDF, and takes the longer of the PDF reference list and the references supplied by the author.
+2. Extracts text with `pdftotext` when available, otherwise with PyMuPDF, and takes the longer of the PDF references and the references supplied by the author. PDF references come from a References or Bibliography heading when one is present. If the paper cites only in numbered footnotes, the worker uses a conservative footnote fallback and keeps entries that look like real citations.
 3. Resolves each reference by DOI, arXiv ID, or title search in OpenAlex, with Crossref as fallback.
 4. Obtains a permitted copy from an open-access PDF, CORE open-access full text, or a legitimate local copy. Otherwise the reference is marked `unchecked`.
 5. Sends the paper text and the evidence to Grok 4.7 and Gemini Helium High.
-6. Submits each result to `POST /api/screening/jobs/:id/models`. The website treats a difference of 3 or more points in any category as a substantial disagreement, combines scores by median, and refers unresolved cases to Pal.
+6. Submits each result to `POST /api/screening/jobs/:id/models`. The website treats a difference of 3 or more points in any category as a substantial disagreement, combines scores by median, and refers unresolved cases to Pal. After each jobs run, the worker lists screening jobs again and logs any paper that is still queued, screening, or waiting for a third model.
 7. If the job is `awaiting_third_model`, runs Gemini Neon High and submits it.
 8. Rechecks published papers every three months for retractions, corrections, and later works with a near-identical title.
 
