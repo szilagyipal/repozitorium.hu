@@ -23,7 +23,7 @@ Still open:
 - Whether permission for AI providers to train on uploaded papers should be a separate, optional consent. The current form follows the decided rule that authors must consent before submitting, and records that choice.
 - Legal bases, transfer safeguards, Article 22 assessment, and the process for requesting human review.
 - How withdrawal of consent affects unpublished and published papers.
-- Retention periods are decided and documented in `RULES.md`. Withdrawal notices are kept indefinitely.
+- Retention periods are decided and documented in `RULES.md`. Withdrawal notices are kept indefinitely. Registration privacy acknowledgements and per-paper submission declarations are kept permanently.
 
 ## Operations
 

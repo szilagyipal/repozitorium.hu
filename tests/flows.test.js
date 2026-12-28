@@ -80,6 +80,7 @@ describe('repozitorium main flows', () => {
         display_name: 'Teszt Szerző',
         email,
         password: 'long-enough-password',
+        ack_privacy: '1',
       }),
     });
     assert.equal(register.status, 302);
@@ -122,6 +123,7 @@ describe('repozitorium main flows', () => {
     form.set('consent_screening', '1');
     form.set('consent_publication', '1');
     form.set('consent_training', '1');
+    form.set('consent_recheck', '1');
     form.set('coauthors_agreed', '1');
     form.set('paper', new Blob([pdf], { type: 'application/pdf' }), 'test.pdf');
 
@@ -227,7 +229,7 @@ describe('repozitorium main flows', () => {
     await request(jar, '/register', {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ display_name: 'Eltérés', email, password: 'long-enough-password' }),
+      body: new URLSearchParams({ display_name: 'Eltérés', email, password: 'long-enough-password', ack_privacy: '1' }),
     });
     const mail = await query(`SELECT * FROM preview_emails WHERE to_email = :email ORDER BY id DESC`, { email });
     const token = mail[0].body_text.match(/token=([a-f0-9]+)/)[1];
@@ -249,6 +251,7 @@ describe('repozitorium main flows', () => {
     form.set('consent_screening', '1');
     form.set('consent_publication', '1');
     form.set('consent_training', '1');
+    form.set('consent_recheck', '1');
     form.set('coauthors_agreed', '1');
     form.set('paper', new Blob([minimalPdf('x', 'y')], { type: 'application/pdf' }), 'x.pdf');
     await request(jar, '/submit', { method: 'POST', body: form });

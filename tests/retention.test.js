@@ -36,7 +36,7 @@ describe('retention cleanup', () => {
     assert.match(html, /2026-12-27/);
   });
 
-  it('deletes expired credentials, old audit rows, and due consent records', async () => {
+  it('deletes expired credentials and old audit rows, and keeps consent records', async () => {
     const now = new Date('2026-12-27T00:00:00Z');
     const deletedEmail = `deleted-retention-${Date.now()}@example.invalid`;
     const activeEmail = `active-retention-${Date.now()}@example.invalid`;
@@ -127,8 +127,8 @@ describe('retention cleanup', () => {
     assert.equal(oldTokens.length, 0);
     assert.equal(oldAudit.length, 0);
     assert.equal(recentAudit.length, 1);
-    assert.equal(oldConsent.length, 0);
-    assert.equal(deletedUser.length, 0);
+    assert.equal(oldConsent.length, 1);
+    assert.equal(deletedUser.length, 1);
     assert.equal(activeConsent.length, 1);
     assert.equal(notice.length, 1);
   });

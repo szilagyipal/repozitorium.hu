@@ -36,6 +36,8 @@ Example author login for preview only: `pelda.szerzo@example.invalid` / `preview
 
 Pal approved the privacy terms. The approved privacy notice and consent texts are not stored in this public repository. The site loads them from server paths. See [legal versions](docs/LEGAL_VERSIONS.md).
 
+Authors can import a paper or an author profile from a link. Imported items stay unpublished drafts until the author reviews them, attaches a PDF, and submits with consent. External scholarly links and PDF view or download links open in a new tab.
+
 The approved privacy notice and consent texts stay off this public repository. Do not commit secrets.
 
 ## Setup status

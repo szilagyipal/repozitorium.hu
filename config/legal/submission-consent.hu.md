@@ -8,9 +8,10 @@ Beküldés előtt a szerzőnek tudomásul kell vennie az adatkezelési tájékoz
 
 - a tanulmány feltöltéséhez AI-modellekbe összehasonlítás és vizsgálat céljából;
 - a vizsgálati eredmények későbbi közzétételéhez, csak a szerző későbbi megerősítése után;
-- ahhoz, hogy az AI-szolgáltatók a feltöltött tanulmányt modelljeik tanítására használják.
+- ahhoz, hogy az AI-szolgáltatók a feltöltött tanulmányt modelljeik tanítására használják;
+- a tanulmány rendszeres, háromhavonta történő újravizsgálatához, amikor új LLM-ek vagy más mesterséges intelligencia, illetve szuperintelligencia modellek válnak elérhetővé, a visszavonások, javítások és plágium ellenőrzése mellett.
 
-A beküldőnek meg kell erősítenie, hogy minden társszerző hozzájárult a vizsgálathoz, az AI-tanításhoz és a közzétételhez.
+A beküldőnek meg kell erősítenie, hogy minden társszerző hozzájárult a vizsgálathoz, az AI-tanításhoz, a háromhavi újravizsgálathoz és a közzétételhez.
 
 A szolgáltatás rögzíti a hozzájárulás változatát és időpontját.
 

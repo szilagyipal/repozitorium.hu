@@ -91,6 +91,12 @@ function loadConfig() {
         withdrawn: process.env.DRIVE_WITHDRAWN_FOLDER_ID || '1mWsudCZMxewofhZujZZkR7cQCAQtypfl',
       },
     },
+    consentArchive: {
+      localDir:
+        process.env.CONSENT_ARCHIVE_DIR ||
+        (previewMode ? path.join(root, 'data', 'consent-archive') : ''),
+      driveFolderId: process.env.CONSENT_ARCHIVE_DRIVE_FOLDER_ID || '',
+    },
     legal: {
       privacyNoticeVersion: process.env.PRIVACY_NOTICE_VERSION || 'placeholder-unapproved',
       privacyNoticeDate: process.env.PRIVACY_NOTICE_DATE || '',

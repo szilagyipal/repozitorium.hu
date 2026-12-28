@@ -69,6 +69,7 @@ describe('deletion and withdrawal', () => {
         display_name: 'Törlés Szerző',
         email,
         password: 'long-enough-password',
+        ack_privacy: '1',
       }),
     });
     const mail = await query(`SELECT * FROM preview_emails WHERE to_email = :email ORDER BY id DESC`, { email });
@@ -108,6 +109,7 @@ describe('deletion and withdrawal', () => {
     form.set('consent_screening', '1');
     form.set('consent_publication', '1');
     form.set('consent_training', '1');
+    form.set('consent_recheck', '1');
     form.set('coauthors_agreed', '1');
     form.set('paper', new Blob([minimalPdf(title, 'body')], { type: 'application/pdf' }), 'paper.pdf');
     const submitted = await request(jar, '/submit', { method: 'POST', body: form });
@@ -156,7 +158,8 @@ describe('deletion and withdrawal', () => {
     const paper = await submitPaper(author.jar, `Törlendő kézirat ${Date.now()}`);
     const job = await screenPaper(paper);
     const consentsBefore = await query(`SELECT * FROM consent_records WHERE user_id = :id`, { id: author.user.id });
-    assert.equal(consentsBefore.length, 1);
+    assert.equal(consentsBefore.filter((row) => row.record_type === 'registration').length, 1);
+    assert.equal(consentsBefore.filter((row) => row.record_type === 'submission').length, 1);
 
     const csrf = await csrfFrom(author.jar, `/account/papers/${paper.id}`);
     const deleted = await request(author.jar, `/account/papers/${paper.id}/delete`, {
@@ -185,8 +188,8 @@ describe('deletion and withdrawal', () => {
     await assertScreeningGone(paper.id, job.id);
 
     const consentsAfter = await query(`SELECT * FROM consent_records WHERE user_id = :id`, { id: author.user.id });
-    assert.equal(consentsAfter.length, 1);
-    assert.equal(consentsAfter[0].paper_id, null);
+    assert.ok(consentsAfter.length >= 2);
+    assert.equal(consentsAfter.filter((row) => row.record_type === 'submission')[0].paper_id, null);
   });
 
   it('withdraws a published paper, keeps the notice, and removes results and rechecks', async () => {
@@ -265,7 +268,7 @@ describe('deletion and withdrawal', () => {
     assert.equal(kept[0].status, 'published');
     assert.equal(results.length, 1);
     const consents = await query(`SELECT * FROM consent_records WHERE user_id = :id`, { id: author.user.id });
-    assert.equal(consents.length, 1);
+    assert.ok(consents.length >= 2);
   });
 
   it('deletes unpublished submissions and withdraws published papers when the account chooses withdrawal', async () => {

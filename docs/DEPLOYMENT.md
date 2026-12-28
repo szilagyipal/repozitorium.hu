@@ -18,6 +18,8 @@ CloudLinux requires `node_modules` in the application root to be a symlink into 
 
 The approved legal texts are version 1.1 and live outside the public repository, in `/home/szilagyipal/repozitorium-private/legal/`. The site loads them from the configured server paths. Keep earlier versions as described in `docs/LEGAL_VERSIONS.md`.
 
+Registration privacy acknowledgements and per-paper submission declarations are emailed to the user and archived permanently. Set `CONSENT_ARCHIVE_DIR` to a private server directory for local copies, and `CONSENT_ARCHIVE_DRIVE_FOLDER_ID` to a private Google Drive folder for Drive copies. The Drive upload uses the existing Google Drive OAuth client. Do not delete these archive files. Retention cleanup, account deletion, and paper withdrawal must leave the MariaDB consent records and both archive locations intact.
+
 ## Chosen stack
 
 The GoDaddy cPanel account can run PHP 8.5, Node.js 24 via CloudLinux/Passenger, Python 3.11 via CloudLinux/Passenger, and MariaDB 10.11.

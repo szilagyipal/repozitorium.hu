@@ -180,8 +180,25 @@ function renderMarkdown(markdown) {
   return html.join('\n');
 }
 
+function markdownHref(raw) {
+  const href = String(raw || '').trim();
+  if (/^https?:\/\//i.test(href) || href.startsWith('/') || href.startsWith('#') || /^mailto:/i.test(href)) {
+    return href;
+  }
+  return '';
+}
+
+function renderMarkdownLink(label, href) {
+  const safeHref = markdownHref(href);
+  if (!safeHref) return label;
+  const external = /^https?:\/\//i.test(safeHref);
+  const attrs = external ? ' target="_blank" rel="noopener noreferrer"' : '';
+  return `<a href="${safeHref}"${attrs}>${label}</a>`;
+}
+
 function inline(text) {
   return escapeHtml(text)
+    .replaceAll(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => renderMarkdownLink(label, href.replaceAll('&amp;', '&')))
     .replaceAll(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replaceAll(/`([^`]+)`/g, '<code>$1</code>');
 }

@@ -6,6 +6,7 @@ const { authorList, formatDate } = require('./citations');
 
 function statusLabel(locale, status) {
   const map = {
+    draft: 'statusDraft',
     submitted: 'statusSubmitted',
     screening: 'statusScreening',
     awaiting_third_model: 'statusAwaitingThird',
