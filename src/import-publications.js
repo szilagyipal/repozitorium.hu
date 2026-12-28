@@ -6,12 +6,27 @@ const DOI_RE = /\b10\.\d{4,9}\/[-._;()/:A-Z0-9]+/i;
 const ORCID_RE = /\b\d{4}-\d{4}-\d{4}-\d{3}[\dX]\b/i;
 const ARXIV_RE = /arxiv\.org\/(?:abs|pdf|html)\/([0-9]+\.[0-9]+)(v\d+)?/i;
 const ARXIV_OLD_RE = /arxiv\.org\/(?:abs|pdf)\/([a-z\-]+\/\d{7})/i;
+const SSRN_DOI_RE = /\b10\.2139\/ssrn\.(\d+)\b/i;
+const SCHOLARLY_USER_AGENT = 'repozitorium.hu/1.0 (mailto:repozitorium@jovogazdasag.eu)';
+const BLOCKED_FETCH_STATUSES = new Set([401, 403, 429, 503]);
+
+function decodeCodePoint(code) {
+  if (!Number.isFinite(code) || code < 0 || code > 0x10ffff) return '';
+  try {
+    return String.fromCodePoint(code);
+  } catch {
+    return '';
+  }
+}
 
 function decodeEntities(value) {
   return String(value || '')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => decodeCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => decodeCodePoint(Number(dec)))
     .replaceAll('&amp;', '&')
     .replaceAll('&quot;', '"')
     .replaceAll('&#39;', "'")
+    .replaceAll('&apos;', "'")
     .replaceAll('&lt;', '<')
     .replaceAll('&gt;', '>')
     .replaceAll('&nbsp;', ' ')
@@ -20,6 +35,20 @@ function decodeEntities(value) {
 
 function stripTags(value) {
   return decodeEntities(String(value || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '));
+}
+
+function stripScholarlyAbstract(value) {
+  let text = String(value || '');
+  text = text.replace(/<\/(?:jats:)?(?:p|title|sec|abstract)>/gi, '\n\n');
+  text = text.replace(/<(?:jats:)?br\s*\/?>/gi, '\n');
+  text = text.replace(/<[^>]+>/g, '');
+  text = decodeEntities(text);
+  return text
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
 }
 
 function metaValues(html, keys) {
@@ -43,6 +72,74 @@ function firstMeta(html, keys) {
 function extractDoi(value) {
   const match = String(value || '').match(DOI_RE);
   return match ? match[0].replace(/[).,;]+$/, '') : '';
+}
+
+function extractSsrnId(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const doiMatch = raw.match(SSRN_DOI_RE);
+  if (doiMatch) return doiMatch[1];
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+    const host = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+    if (host === 'ssrn.com' || host.endsWith('.ssrn.com')) {
+      for (const [key, param] of parsed.searchParams.entries()) {
+        if (/^abstract_?id$/i.test(key) && /^\d+$/.test(param)) return param;
+      }
+      const combined = `${parsed.pathname}${parsed.search}`;
+      const abstractEq = combined.match(/(?:^|[/?&])abstract=(\d+)/i);
+      if (abstractEq) return abstractEq[1];
+    }
+  } catch {
+    // Fall through to a loose URL match.
+  }
+  const loose = raw.match(/ssrn\.com\/(?:sol3\/(?:papers|Delivery)\.cfm\?[^#]*abstract_?id=|abstract=)(\d+)/i);
+  return loose ? loose[1] : '';
+}
+
+function ssrnDoiFromId(id) {
+  return id ? `10.2139/ssrn.${id}` : '';
+}
+
+function scholarlyContainer(doi, container) {
+  const existing = String(container || '').trim();
+  if (existing) return existing;
+  if (SSRN_DOI_RE.test(String(doi || ''))) return 'SSRN Electronic Journal';
+  return '';
+}
+
+function looksLikeChallengeResponse(response) {
+  if (!response) return false;
+  const status = Number(response.status || 0);
+  if (BLOCKED_FETCH_STATUSES.has(status)) return true;
+  const headers = response.headers || {};
+  const mitigated = String(headers['cf-mitigated'] || headers['CF-Mitigated'] || '');
+  if (/challenge/i.test(mitigated)) return true;
+  const body = response.buffer ? response.buffer.toString('utf8') : String(response.body || '');
+  return /cf-browser-verification|challenge-platform|cf-mitigated|Just a moment\.\.\.|Attention Required! \| Cloudflare/i.test(
+    body
+  );
+}
+
+function looksLikePdfUrl(url) {
+  return /\.pdf($|[?#])/i.test(url) || /\/pdf(\/|$)/i.test(url);
+}
+
+function openAccessPdfUrl(work) {
+  const candidates = [
+    work && work.best_oa_location && work.best_oa_location.pdf_url,
+    work && work.primary_location && work.primary_location.pdf_url,
+    work && work.open_access && work.open_access.oa_url,
+  ];
+  for (const value of candidates) {
+    const safe = safeHttpUrl(value);
+    if (safe && looksLikePdfUrl(safe)) return safe;
+  }
+  const direct =
+    (work && work.best_oa_location && work.best_oa_location.pdf_url) ||
+    (work && work.primary_location && work.primary_location.pdf_url) ||
+    '';
+  return safeHttpUrl(direct);
 }
 
 function extractOrcid(value) {
@@ -408,8 +505,16 @@ function resolveSourceCitation(html, candidate, pageUrl) {
 
 function attachSourceFields(candidate, html, pageUrl, submittedUrl) {
   const next = { ...(candidate || emptyCandidate(pageUrl || submittedUrl || '')) };
-  next.sourceUrl = publicationSourceUrl(next, html, pageUrl, submittedUrl);
-  if (next.sourceUrl && !safeHttpUrl(next.landingUrl)) next.landingUrl = next.sourceUrl;
+  if (next.preserveSourceUrl) {
+    const submitted = safeHttpUrl(submittedUrl) || safeHttpUrl(next.sourceUrl) || next.sourceUrl || '';
+    if (submitted) {
+      next.sourceUrl = submitted;
+      if (!safeHttpUrl(next.landingUrl) || next.landingUrl !== submitted) next.landingUrl = submitted;
+    }
+  } else {
+    next.sourceUrl = publicationSourceUrl(next, html, pageUrl, submittedUrl);
+    if (next.sourceUrl && !safeHttpUrl(next.landingUrl)) next.landingUrl = next.sourceUrl;
+  }
   next.sourceCitation = resolveSourceCitation(html, next, pageUrl) || '';
   return next;
 }
@@ -532,6 +637,7 @@ function findCandidateLinks(html, pageUrl) {
       /\.pdf($|[?#])/i.test(absolute) ||
       /arxiv\.org\/(abs|pdf)\//i.test(absolute) ||
       /ssrn\.com\/abstract=/i.test(absolute) ||
+      /papers\.ssrn\.com\/sol3\/papers\.cfm\?[^#]*abstract_?id=/i.test(absolute) ||
       /zenodo\.org\/record(s)?\//i.test(absolute) ||
       /doi\.org\//i.test(absolute);
     if (!looksLikePaper) continue;
@@ -586,7 +692,7 @@ function isProfileLike(url, html) {
 
 async function fetchJson(fetcher, url, headers = {}) {
   const response = await fetcher.fetchUrl(url, {
-    headers: { accept: 'application/json', ...headers },
+    headers: { accept: 'application/json', 'user-agent': SCHOLARLY_USER_AGENT, ...headers },
   });
   if (response.status >= 400) {
     throw new SafeFetchError('fetch_failed', `Remote server returned ${response.status}`);
@@ -600,18 +706,20 @@ function candidateFromCrossref(message, sourceUrl) {
   candidate.authors = (message.author || []).map((author) =>
     [author.given, author.family].filter(Boolean).join(' ')
   );
-  candidate.abstract = stripTags(message.abstract || '');
+  candidate.abstract = stripScholarlyAbstract(message.abstract || '');
   const parts =
     (message.published && message.published['date-parts'] && message.published['date-parts'][0]) ||
     (message.issued && message.issued['date-parts'] && message.issued['date-parts'][0]) ||
+    (message.posted && message.posted['date-parts'] && message.posted['date-parts'][0]) ||
     [];
   candidate.year = parts[0] ? String(parts[0]) : '';
   candidate.doi = message.DOI || '';
   candidate.keywords = (message.subject || []).join(', ');
   candidate.landingUrl = safeHttpUrl(message.URL) || safeHttpUrl(sourceUrl) || sourceUrl;
-  candidate.container = Array.isArray(message['container-title'])
-    ? message['container-title'][0] || ''
-    : message['container-title'] || '';
+  candidate.container = scholarlyContainer(
+    candidate.doi,
+    Array.isArray(message['container-title']) ? message['container-title'][0] || '' : message['container-title'] || ''
+  );
   candidate.volume = message.volume || '';
   candidate.issue = message.issue || '';
   candidate.pages = message.page || '';
@@ -633,12 +741,14 @@ function candidateFromOpenAlex(work, sourceUrl) {
   candidate.keywords = (work.keywords || []).map((item) => item.display_name || item.keyword).filter(Boolean).join(', ');
   candidate.landingUrl =
     safeHttpUrl(work.primary_location && work.primary_location.landing_page_url) || safeHttpUrl(sourceUrl) || sourceUrl;
-  candidate.pdfUrl =
-    (work.primary_location && work.primary_location.pdf_url) ||
-    (work.open_access && work.open_access.oa_url) ||
-    '';
-  const locationSource = work.primary_location && work.primary_location.source;
-  candidate.container = (locationSource && (locationSource.display_name || locationSource.host_organization_name)) || '';
+  candidate.pdfUrl = openAccessPdfUrl(work);
+  const locationSource =
+    (work.best_oa_location && work.best_oa_location.source) ||
+    (work.primary_location && work.primary_location.source);
+  candidate.container = scholarlyContainer(
+    candidate.doi,
+    (locationSource && (locationSource.display_name || locationSource.host_organization_name)) || ''
+  );
   candidate.volume = (work.biblio && work.biblio.volume) || '';
   candidate.issue = (work.biblio && work.biblio.issue) || '';
   candidate.pages = [work.biblio && work.biblio.first_page, work.biblio && work.biblio.last_page].filter(Boolean).join('–');
@@ -659,20 +769,75 @@ function invertedAbstract(index) {
     .join(' ');
 }
 
+function mergeScholarlyCandidates(primary, secondary) {
+  if (!primary) return secondary;
+  if (!secondary) return primary;
+  return {
+    ...primary,
+    authors: primary.authors && primary.authors.length ? primary.authors : secondary.authors,
+    title: primary.title || secondary.title,
+    abstract: primary.abstract || secondary.abstract,
+    year: primary.year || secondary.year,
+    keywords: primary.keywords || secondary.keywords,
+    pdfUrl: primary.pdfUrl || secondary.pdfUrl,
+    doi: primary.doi || secondary.doi,
+    container: primary.container || secondary.container,
+    volume: primary.volume || secondary.volume,
+    issue: primary.issue || secondary.issue,
+    pages: primary.pages || secondary.pages,
+    publisher: primary.publisher || secondary.publisher,
+    issn: primary.issn || secondary.issn,
+    sourceCitation: primary.sourceCitation || secondary.sourceCitation,
+  };
+}
+
 async function resolveDoi(fetcher, doi, sourceUrl) {
+  let candidate = null;
   try {
     const crossref = await fetchJson(fetcher, `https://api.crossref.org/works/${encodeURIComponent(doi)}`);
-    if (crossref && crossref.message) return candidateFromCrossref(crossref.message, sourceUrl);
+    if (crossref && crossref.message) candidate = candidateFromCrossref(crossref.message, sourceUrl);
   } catch {
     // Fall through to OpenAlex.
   }
   try {
     const work = await fetchJson(fetcher, `https://api.openalex.org/works/https://doi.org/${encodeURIComponent(doi)}`);
-    if (work && (work.title || work.display_name)) return candidateFromOpenAlex(work, sourceUrl);
+    if (work && (work.title || work.display_name)) {
+      candidate = mergeScholarlyCandidates(candidate, candidateFromOpenAlex(work, sourceUrl));
+    }
   } catch {
-    // Fall through to doi.org landing page.
+    // Keep Crossref metadata when OpenAlex is unavailable.
   }
-  return null;
+  return candidate;
+}
+
+function applySubmittedSource(candidate, sourceUrl, flags = {}) {
+  const next = { ...(candidate || emptyCandidate(sourceUrl)) };
+  const submitted = safeHttpUrl(sourceUrl) || sourceUrl || '';
+  if (flags.preserveSourceUrl && submitted) {
+    next.preserveSourceUrl = true;
+    next.sourceUrl = submitted;
+    next.landingUrl = submitted;
+  }
+  if (flags.blockedSource) next.blockedSource = true;
+  next.metadataOnly = Boolean(flags.blockedSource || next.blockedSource || !next.pdfUrl);
+  return next;
+}
+
+async function discoverFromScholarlyDoi(fetcher, doi, sourceUrl, flags = {}) {
+  const resolved = await resolveDoi(fetcher, doi, sourceUrl);
+  if (!resolved || !resolved.title) return null;
+  resolved.doi = resolved.doi || doi;
+  const prepared = applySubmittedSource(resolved, sourceUrl, flags);
+  const enriched = await enrichCandidate(fetcher, prepared);
+  const candidate = applySubmittedSource(enriched, sourceUrl, flags);
+  if (!candidate.sourceCitation) {
+    candidate.sourceCitation = reconstructCitation(candidate, candidate);
+  }
+  return {
+    kind: 'single',
+    sourceUrl: safeHttpUrl(sourceUrl) || sourceUrl,
+    candidates: [candidate],
+  };
 }
 
 async function downloadPdfIfPublic(fetcher, pdfUrl) {
@@ -799,11 +964,14 @@ async function enrichCandidate(fetcher, candidate) {
         publisher: next.publisher || resolved.publisher,
         issn: next.issn || resolved.issn,
         sourceCitation: next.sourceCitation || resolved.sourceCitation,
+        preserveSourceUrl: next.preserveSourceUrl || resolved.preserveSourceUrl,
+        blockedSource: next.blockedSource || resolved.blockedSource,
       };
     }
   }
   const shouldReadLanding =
     next.landingUrl &&
+    !next.preserveSourceUrl &&
     !/\.pdf($|[?#])/i.test(next.landingUrl) &&
     (!next.title || !(next.authors && next.authors.length) || !next.sourceCitation);
   if (shouldReadLanding) {
@@ -835,12 +1003,15 @@ async function enrichCandidate(fetcher, candidate) {
   if (!next.sourceCitation && landingHtml) {
     next.sourceCitation = await citationFromLinkedFiles(fetcher, landingHtml, landingUrl);
   }
-  return attachSourceFields(next, landingHtml, landingUrl, next.sourceUrl || next.landingUrl);
+  const attached = attachSourceFields(next, landingHtml, landingUrl, next.sourceUrl || next.landingUrl);
+  attached.metadataOnly = Boolean(attached.blockedSource || !attached.pdfUrl);
+  return attached;
 }
 
 async function discoverPublications(rawUrl, fetcher) {
   const sourceUrl = normalizeInputUrl(rawUrl);
-  const doi = extractDoi(sourceUrl);
+  const ssrnId = extractSsrnId(sourceUrl);
+  const doi = extractDoi(sourceUrl) || ssrnDoiFromId(ssrnId);
   const arxivId = extractArxivId(sourceUrl);
 
   if (isOrcidUrl(sourceUrl)) {
@@ -852,16 +1023,48 @@ async function discoverPublications(rawUrl, fetcher) {
     return { kind: 'multi', sourceUrl: safeHttpUrl(sourceUrl) || sourceUrl, candidates };
   }
 
+  if (ssrnId) {
+    const discovered = await discoverFromScholarlyDoi(fetcher, doi, sourceUrl, {
+      preserveSourceUrl: true,
+      blockedSource: true,
+    });
+    if (discovered) return discovered;
+    throw new SafeFetchError('fetch_failed', 'The SSRN paper metadata could not be read');
+  }
+
   if (doi && (/doi\.org\//i.test(sourceUrl) || sourceUrl === `https://doi.org/${doi}`)) {
-    const resolved = (await resolveDoi(fetcher, doi, sourceUrl)) || emptyCandidate(sourceUrl);
-    resolved.doi = resolved.doi || doi;
-    resolved.landingUrl = resolved.landingUrl || sourceUrl;
+    const discovered = await discoverFromScholarlyDoi(fetcher, doi, sourceUrl);
+    if (discovered) return discovered;
+    const resolved = emptyCandidate(sourceUrl);
+    resolved.doi = doi;
+    resolved.landingUrl = sourceUrl;
     const enriched = await enrichCandidate(fetcher, resolved);
     return { kind: 'single', sourceUrl: safeHttpUrl(sourceUrl) || sourceUrl, candidates: [enriched] };
   }
 
-  const response = await fetcher.fetchUrl(sourceUrl, { maxBytes: fetcher.maxPdfBytes });
-  if (response.status >= 400) {
+  let response;
+  try {
+    response = await fetcher.fetchUrl(sourceUrl, { maxBytes: fetcher.maxPdfBytes });
+  } catch (err) {
+    if (doi) {
+      const discovered = await discoverFromScholarlyDoi(fetcher, doi, sourceUrl, {
+        preserveSourceUrl: true,
+        blockedSource: true,
+      });
+      if (discovered) return discovered;
+    }
+    throw err;
+  }
+  if (response.status >= 400 || looksLikeChallengeResponse(response)) {
+    const pageText = response.buffer ? response.buffer.toString('utf8') : '';
+    const blockedDoi = doi || extractDoi(pageText) || ssrnDoiFromId(extractSsrnId(pageText));
+    if (blockedDoi) {
+      const discovered = await discoverFromScholarlyDoi(fetcher, blockedDoi, sourceUrl, {
+        preserveSourceUrl: true,
+        blockedSource: true,
+      });
+      if (discovered) return discovered;
+    }
     throw new SafeFetchError('fetch_failed', `Remote server returned ${response.status}`);
   }
 
@@ -931,6 +1134,7 @@ module.exports = {
   findPdfLinks,
   preferPdfUrl,
   extractDoi,
+  extractSsrnId,
   extractOrcid,
   normalizeInputUrl,
   downloadPdfIfPublic,
@@ -939,4 +1143,6 @@ module.exports = {
   extractExplicitCitation,
   reconstructCitation,
   attachSourceFields,
+  stripScholarlyAbstract,
+  looksLikeChallengeResponse,
 };

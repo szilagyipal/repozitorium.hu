@@ -190,6 +190,7 @@
   "importDraftsSaved": "A kijelölt tanulmányokat piszkozatként mentettük. Nézze át őket, csatoljon PDF-et, ha hiányzik, majd küldje be őket.",
   "importPdfMissing": "Nyilvános PDF nem volt letölthető. Mentés után töltse fel a PDF-et.",
   "importPdfReady": "A nyilvános PDF-et letöltöttük.",
+  "importMetadataOnly": "A bibliográfiai adatokat importáltuk a DOI-nyilvántartásból (Crossref). A forrásoldal blokkolja az automatikus letöltést, ezért a PDF-fájlt kézzel töltse fel.",
   "draftEditTitle": "Piszkozat átnézése",
   "draftSave": "Piszkozat mentése",
   "draftSaved": "A piszkozatot mentettük.",
