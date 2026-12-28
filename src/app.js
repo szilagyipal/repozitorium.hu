@@ -32,7 +32,7 @@ const {
 const { layout, paperList, scoreTable, statusLabel } = require('./html');
 const { anchor, linkifyEscaped } = require('./links');
 const { createSafeFetcher, SafeFetchError } = require('./safe-fetch');
-const { discoverPublications, materializeCandidate } = require('./import-publications');
+const { discoverPublications, materializeCandidate, optionalHttpUrl, safeHttpUrl } = require('./import-publications');
 const { persistConsentRecord } = require('./consent-archive');
 
 const upload = multer({
@@ -163,6 +163,33 @@ async function createApp(options = {}) {
       return false;
     }
     return true;
+  }
+
+  function readSourceUrlField(value) {
+    return optionalHttpUrl(value);
+  }
+
+  function storedSourceUrl(value) {
+    const checked = optionalHttpUrl(value);
+    return checked.ok && checked.url ? checked.url : null;
+  }
+
+  function storedSourceCitation(value) {
+    const text = String(value || '').trim();
+    return text ? text.slice(0, 8000) : null;
+  }
+
+  function sourceLinkHtml(locale, url) {
+    const safe = safeHttpUrl(url);
+    if (!safe) return '';
+    return `<div><dt>${escapeHtml(t(locale, 'sourceLink'))}</dt><dd>${anchor(safe, safe, { appUrl: config.appUrl })}</dd></div>`;
+  }
+
+  function citationCopyHtml(locale, text, copyId) {
+    const citation = String(text || '').trim();
+    if (!citation) return '';
+    return `<p id="${escapeHtml(copyId)}">${linkifyEscaped(escapeHtml(citation), config.appUrl)}</p>
+      <div class="actions"><button type="button" class="button secondary copy-button" data-copy-target="${escapeHtml(copyId)}">${escapeHtml(t(locale, 'copyCitation'))}</button></div>`;
   }
 
   function requireUser(req, res) {
@@ -408,7 +435,13 @@ async function createApp(options = {}) {
               ${anchor(`/papers/${paper.public_id}/file`, t(req.locale, 'openPdf'), { className: 'button secondary', newTab: true })}
             </div>
             <h2>${escapeHtml(t(req.locale, 'suggestedCitation'))}</h2>
-            <p>${linkifyEscaped(escapeHtml(suggestedCitation(config, paper)), config.appUrl)}</p>
+            ${citationCopyHtml(req.locale, suggestedCitation(config, paper), 'suggested-citation')}
+            ${
+              paper.source_citation
+                ? `<h2>${escapeHtml(t(req.locale, 'exactCitation'))}</h2>
+            ${citationCopyHtml(req.locale, paper.source_citation, 'exact-citation')}`
+                : ''
+            }
             <div class="actions">
               <a class="button secondary" href="/papers/${escapeHtml(paper.public_id)}/cite/endnote">${escapeHtml(t(req.locale, 'citeEndnote'))}</a>
               <a class="button secondary" href="/papers/${escapeHtml(paper.public_id)}/cite/bibtex">${escapeHtml(t(req.locale, 'citeBibtex'))}</a>
@@ -420,6 +453,7 @@ async function createApp(options = {}) {
               <div><dt>${escapeHtml(t(req.locale, 'posted'))}</dt><dd>${escapeHtml(formatDate(paper.published_at))}</dd></div>
               <div><dt>${escapeHtml(t(req.locale, 'licenseLabel'))}</dt><dd>${anchor('https://creativecommons.org/licenses/by/4.0/', t(req.locale, 'licenseLink'))}</dd></div>
               ${doi}
+              ${sourceLinkHtml(req.locale, paper.source_url)}
             </dl>
           </aside>
         </article>`;
@@ -786,6 +820,8 @@ async function createApp(options = {}) {
           <div class="field"><label for="paper_language">${escapeHtml(t(req.locale, 'paperLanguage'))}</label><input id="paper_language" name="paper_language"></div>
           <div class="field"><label for="publication_year">${escapeHtml(t(req.locale, 'paperYear'))}</label><input id="publication_year" name="publication_year"></div>
           <div class="field"><label for="doi">${escapeHtml(t(req.locale, 'paperDoi'))}</label><input id="doi" name="doi"></div>
+          <div class="field"><label for="source_url">${escapeHtml(t(req.locale, 'paperSourceUrl'))}</label><input id="source_url" name="source_url" inputmode="url"></div>
+          <div class="field"><label for="source_citation">${escapeHtml(t(req.locale, 'paperSourceCitation'))}</label><textarea id="source_citation" name="source_citation"></textarea></div>
           <div class="field"><label for="references_text">${escapeHtml(t(req.locale, 'paperReferences'))}</label><textarea id="references_text" name="references_text"></textarea></div>
         </fieldset>
         <fieldset>
@@ -823,14 +859,19 @@ async function createApp(options = {}) {
         setFlash(res, t(req.locale, 'fileRequired'));
         return res.redirect('/submit');
       }
+      const sourceUrlField = readSourceUrlField(req.body.source_url);
+      if (!sourceUrlField.ok) {
+        setFlash(res, t(req.locale, 'invalidSourceUrl'));
+        return res.redirect('/submit');
+      }
       const authors = parseAuthors(req.body.authors);
       const storageKey = await storage.put('new_submissions', req.file.originalname || 'paper.pdf', req.file.buffer);
       const result = await query(
         `INSERT INTO papers
-          (public_id, submitter_id, title, abstract, keywords, academic_field, paper_language, doi, publication_year, authors_json,
+          (public_id, submitter_id, title, abstract, keywords, academic_field, paper_language, doi, publication_year, source_url, source_citation, authors_json,
            references_text, status, storage_folder, storage_key, original_filename, mime_type, file_sha256, created_at, updated_at)
          VALUES
-          (:public_id, :submitter, :title, :abstract, :keywords, :field, :language, :doi, :year, :authors,
+          (:public_id, :submitter, :title, :abstract, :keywords, :field, :language, :doi, :year, :source_url, :source_citation, :authors,
            :refs, 'submitted', 'new_submissions', :storage_key, :filename, 'application/pdf', :sha, :now, :now)`,
         {
           public_id: publicId(),
@@ -842,6 +883,8 @@ async function createApp(options = {}) {
           language: String(req.body.paper_language || '').trim(),
           doi: String(req.body.doi || '').trim(),
           year: String(req.body.publication_year || '').trim(),
+          source_url: sourceUrlField.url || null,
+          source_citation: storedSourceCitation(req.body.source_citation),
           authors: JSON.stringify(authors),
           refs: String(req.body.references_text || '').trim(),
           storage_key: storageKey,
@@ -977,9 +1020,18 @@ async function createApp(options = {}) {
         .map((candidate, index) => {
           const authors = (candidate.authors || []).join(', ');
           const pdfNote = candidate.pdfUrl ? t(req.locale, 'importPdfReady') : t(req.locale, 'importPdfMissing');
+          const sourceUrl = safeHttpUrl(candidate.sourceUrl || candidate.landingUrl);
+          const sourceLink = sourceUrl
+            ? `<p class="meta">${escapeHtml(t(req.locale, 'sourceLink'))}: ${anchor(sourceUrl, sourceUrl, { appUrl: config.appUrl })}</p>`
+            : '';
+          const citation = candidate.sourceCitation
+            ? `<p class="meta">${escapeHtml(t(req.locale, 'exactCitation'))}: ${escapeHtml(candidate.sourceCitation)}</p>`
+            : '';
           return `<li class="paper-row">
             <label class="check"><input type="checkbox" name="selected" value="${index}" checked> ${escapeHtml(candidate.title || candidate.landingUrl || '')}</label>
             <p class="meta">${escapeHtml(authors)}${candidate.year ? ` · ${escapeHtml(candidate.year)}` : ''}${candidate.doi ? ` · ${escapeHtml(candidate.doi)}` : ''}</p>
+            ${sourceLink}
+            ${citation}
             <p class="meta">${escapeHtml(pdfNote)}</p>
           </li>`;
         })
@@ -1031,10 +1083,10 @@ async function createApp(options = {}) {
         }
         await query(
           `INSERT INTO papers
-            (public_id, submitter_id, title, abstract, keywords, academic_field, paper_language, doi, publication_year, authors_json,
+            (public_id, submitter_id, title, abstract, keywords, academic_field, paper_language, doi, publication_year, source_url, source_citation, authors_json,
              references_text, status, storage_folder, storage_key, original_filename, mime_type, file_sha256, created_at, updated_at)
            VALUES
-            (:public_id, :submitter, :title, :abstract, :keywords, '', '', :doi, :year, :authors,
+            (:public_id, :submitter, :title, :abstract, :keywords, '', '', :doi, :year, :source_url, :source_citation, :authors,
              '', 'draft', 'new_submissions', :storage_key, :filename, 'application/pdf', :sha, :now, :now)`,
           {
             public_id: publicId(),
@@ -1044,6 +1096,8 @@ async function createApp(options = {}) {
             keywords: candidate.keywords || '',
             doi: candidate.doi || '',
             year: candidate.year || '',
+            source_url: storedSourceUrl(candidate.sourceUrl || candidate.landingUrl),
+            source_citation: storedSourceCitation(candidate.sourceCitation),
             authors: JSON.stringify(candidate.authors && candidate.authors.length ? candidate.authors : [req.user.display_name]),
             storage_key: storageKey,
             filename,
@@ -1071,6 +1125,11 @@ async function createApp(options = {}) {
       let storageKey = paper.storage_key;
       let filename = paper.original_filename;
       let sha = paper.file_sha256;
+      const sourceUrlField = readSourceUrlField(req.body.source_url);
+      if (!sourceUrlField.ok) {
+        setFlash(res, t(req.locale, 'invalidSourceUrl'));
+        return res.redirect(`/account/papers/${paper.id}`);
+      }
       if (req.file) {
         if (!isPdf(req.file.buffer)) {
           setFlash(res, t(req.locale, 'fileRequired'));
@@ -1083,7 +1142,8 @@ async function createApp(options = {}) {
       }
       await query(
         `UPDATE papers SET title = :title, abstract = :abstract, keywords = :keywords, academic_field = :field,
-         paper_language = :language, doi = :doi, publication_year = :year, authors_json = :authors, references_text = :refs,
+         paper_language = :language, doi = :doi, publication_year = :year, source_url = :source_url, source_citation = :source_citation,
+         authors_json = :authors, references_text = :refs,
          storage_key = :storage_key, original_filename = :filename, file_sha256 = :sha, updated_at = :now
          WHERE id = :id`,
         {
@@ -1094,6 +1154,8 @@ async function createApp(options = {}) {
           language: String(req.body.paper_language || '').trim(),
           doi: String(req.body.doi || '').trim(),
           year: String(req.body.publication_year || '').trim(),
+          source_url: sourceUrlField.url || null,
+          source_citation: storedSourceCitation(req.body.source_citation),
           authors: JSON.stringify(parseAuthors(req.body.authors)),
           refs: String(req.body.references_text || '').trim(),
           storage_key: storageKey,
@@ -1208,6 +1270,8 @@ async function createApp(options = {}) {
                 <div class="field"><label for="paper_language">${escapeHtml(t(req.locale, 'paperLanguage'))}</label><input id="paper_language" name="paper_language" value="${escapeHtml(paper.paper_language)}"></div>
                 <div class="field"><label for="publication_year">${escapeHtml(t(req.locale, 'paperYear'))}</label><input id="publication_year" name="publication_year" value="${escapeHtml(paper.publication_year || '')}"></div>
                 <div class="field"><label for="doi">${escapeHtml(t(req.locale, 'paperDoi'))}</label><input id="doi" name="doi" value="${escapeHtml(paper.doi)}"></div>
+                <div class="field"><label for="source_url">${escapeHtml(t(req.locale, 'paperSourceUrl'))}</label><input id="source_url" name="source_url" inputmode="url" value="${escapeHtml(paper.source_url || '')}"></div>
+                <div class="field"><label for="source_citation">${escapeHtml(t(req.locale, 'paperSourceCitation'))}</label><textarea id="source_citation" name="source_citation">${escapeHtml(paper.source_citation || '')}</textarea></div>
                 <div class="field"><label for="references_text">${escapeHtml(t(req.locale, 'paperReferences'))}</label><textarea id="references_text" name="references_text">${escapeHtml(paper.references_text)}</textarea></div>
               </fieldset>
               <fieldset>
@@ -1237,6 +1301,18 @@ async function createApp(options = {}) {
         <article>
           <h1>${escapeHtml(paper.title)}</h1>
           <p>${escapeHtml(t(req.locale, 'status'))}: ${escapeHtml(statusLabel(req.locale, paper.status))}</p>
+          ${
+            paper.source_url || paper.source_citation
+              ? `<dl class="meta-list">
+            ${sourceLinkHtml(req.locale, paper.source_url)}
+            ${
+              paper.source_citation
+                ? `<div><dt>${escapeHtml(t(req.locale, 'exactCitation'))}</dt><dd>${escapeHtml(paper.source_citation)}</dd></div>`
+                : ''
+            }
+          </dl>`
+              : ''
+          }
           ${draftForm}
           ${
             paper.status === 'draft'

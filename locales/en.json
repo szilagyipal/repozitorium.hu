@@ -177,5 +177,11 @@
   "draftSubmit": "Submit draft for screening",
   "draftPdfKeep": "If you do not choose a new file, the attached PDF is kept.",
   "paperYear": "Year of publication",
+  "paperSourceUrl": "Source link",
+  "paperSourceCitation": "Exact citation",
+  "sourceLink": "Source link",
+  "exactCitation": "Exact citation",
+  "invalidSourceUrl": "The source link must be an http or https URL.",
+  "copyCitation": "Copy citation",
   "licenseLink": "CC BY 4.0 licence"
 }

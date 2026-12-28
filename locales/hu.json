@@ -177,5 +177,11 @@
   "draftSubmit": "Piszkozat beküldése vizsgálatra",
   "draftPdfKeep": "Ha nem választ új fájlt, a már csatolt PDF marad.",
   "paperYear": "Megjelenés éve",
+  "paperSourceUrl": "Forrás link",
+  "paperSourceCitation": "Pontos hivatkozás",
+  "sourceLink": "Forrás link",
+  "exactCitation": "Pontos hivatkozás",
+  "invalidSourceUrl": "A forrás link csak http vagy https hivatkozás lehet.",
+  "copyCitation": "Hivatkozás másolása",
   "licenseLink": "CC BY 4.0 licenc"
 }

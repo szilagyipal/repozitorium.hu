@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS papers (
   paper_language VARCHAR(32) NOT NULL DEFAULT '',
   doi VARCHAR(255) NOT NULL DEFAULT '',
   publication_year VARCHAR(16) NOT NULL DEFAULT '',
+  source_url VARCHAR(2048) NULL,
+  source_citation TEXT NULL,
   authors_json JSON NOT NULL,
   references_text TEXT NOT NULL,
   status VARCHAR(64) NOT NULL,
