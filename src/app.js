@@ -28,6 +28,8 @@ const {
   combineScores,
   modelsDisagree,
   mergeFindings,
+  citationCheckerFromRuns,
+  citationCheckerFromResult,
 } = require('./screening');
 const { layout, paperList, scoreTable, statusLabel, detailedAnalysis, analysisVisibilityNotice } = require('./html');
 const { anchor, linkifyEscaped } = require('./links');
@@ -1342,7 +1344,7 @@ async function createApp(options = {}) {
           ${scoreTable(req.locale, result)}
           <h2>${escapeHtml(t(req.locale, 'modelRuns'))}</h2>
           <ul>${runs.map((run) => `<li>${escapeHtml(run.model_name)}: ${escapeHtml(run.citation_accuracy)} / ${escapeHtml(run.originality)} / ${escapeHtml(run.methodology)}</li>`).join('')}</ul>
-          ${detailedAnalysis(req.locale, runs)}`
+          ${detailedAnalysis(req.locale, runs, citationCheckerFromResult(result) || citationCheckerFromRuns(runs))}`
           }
           ${
             paper.status === 'awaiting_author'

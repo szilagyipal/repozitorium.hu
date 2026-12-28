@@ -31,7 +31,39 @@ const MARKERS = {
   methodology: 'AUTHOR_ONLY_METHODOLOGY_MARKER_91c3',
   concern: 'AUTHOR_ONLY_CONCERN_MARKER_91c3',
   modelNote: 'AUTHOR_ONLY_MODEL_NOTE_MARKER_91c3',
+  checkerTitle: 'CITATION_CHECKER_TITLE_MARKER_91c3',
+  checkerClaim: 'CITATION_CHECKER_CLAIM_MARKER_91c3',
   xss: '<script>alert("xss-91c3")</script>',
+};
+
+const CITATION_CHECKER = {
+  status: 'ok',
+  ran_at: '2026-12-28T11:00:00Z',
+  summary: {
+    references: { checked: 1, correct: 0, minor: 0, major: 1, skipped: 0 },
+    claims: { checked: 1, supported: 0, inconclusive: 1, no_fulltext: 0 },
+  },
+  references: [
+    {
+      id: 'ref-1',
+      title: 'CITATION_CHECKER_TITLE_MARKER_91c3',
+      authors: 'Example Author',
+      year: 2020,
+      status: 'MAJOR_INCONSISTENCY',
+      matched_source: 'crossref',
+      discrepancies: ['title mismatch'],
+      urls: ['https://example.invalid/ref-1'],
+    },
+  ],
+  claims: [
+    {
+      ref_id: 'ref-1',
+      claim: 'CITATION_CHECKER_CLAIM_MARKER_91c3',
+      verdict: 'INCONCLUSIVE',
+      rationale: 'No supporting passage was found.',
+      evidence: ['A quoted sentence from the cited work.'],
+    },
+  ],
 };
 
 describe('author-only detailed screening analysis', () => {
@@ -135,6 +167,7 @@ describe('author-only detailed screening analysis', () => {
           model_note: MARKERS.modelNote,
         },
       ],
+      citation_checker: CITATION_CHECKER,
     };
     async function postModel(name) {
       const res = await fetch(`${base}/api/screening/jobs/${job.id}/models`, {
@@ -182,6 +215,11 @@ describe('author-only detailed screening analysis', () => {
     assert.match(html, /&lt;script&gt;alert\(&quot;xss-91c3&quot;\)&lt;\/script&gt;/);
     assert.doesNotMatch(html, /<script>alert\("xss-91c3"\)<\/script>/);
     assert.match(html, /href="https:\/\/doi.org\/10.0000\/author.analysis"/);
+    assert.match(html, /Antigravity hivatkozás-ellenőrzés/);
+    assert.match(html, new RegExp(MARKERS.checkerTitle));
+    assert.match(html, new RegExp(MARKERS.checkerClaim));
+    assert.match(html, /jelentős eltérés/);
+    assert.match(html, /nem egyértelmű/);
   }
 
   function assertPublicHidesAnalysis(html) {
@@ -196,6 +234,11 @@ describe('author-only detailed screening analysis', () => {
     assert.doesNotMatch(html, /xss-91c3/);
     assert.doesNotMatch(html, /10.0000\/author.analysis/);
     assert.doesNotMatch(html, /findings_json/);
+    assert.doesNotMatch(html, /citation_checker/);
+    assert.doesNotMatch(html, /Antigravity hivatkozás-ellenőrzés/);
+    assert.doesNotMatch(html, /Antigravity citation check/);
+    assert.doesNotMatch(html, new RegExp(MARKERS.checkerTitle));
+    assert.doesNotMatch(html, new RegExp(MARKERS.checkerClaim));
   }
 
   const PUBLIC_NOTICE_HU =
@@ -231,6 +274,14 @@ describe('author-only detailed screening analysis', () => {
     const publishedAuthor = await request(author, `/account/papers/${paper.id}`);
     assert.equal(publishedAuthor.status, 200);
     assertAuthorSeesAnalysis(await publishedAuthor.text(), true);
+
+    const authorEn = await request(author, `/account/papers/${paper.id}?lang=en`);
+    assert.equal(authorEn.status, 200);
+    const authorEnHtml = await authorEn.text();
+    assert.match(authorEnHtml, /Antigravity citation check/);
+    assert.match(authorEnHtml, /major inconsistency/);
+    assert.match(authorEnHtml, /inconclusive/);
+    assert.match(authorEnHtml, new RegExp(MARKERS.checkerTitle));
 
     const publicPage = await request(null, `/papers/${paper.public_id}`);
     assert.equal(publicPage.status, 200);

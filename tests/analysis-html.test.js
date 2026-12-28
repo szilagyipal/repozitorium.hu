@@ -2,7 +2,13 @@
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { parseFindings, detailedAnalysis, analysisVisibilityNotice, localizeCitationReason } = require('../src/html');
+const {
+  parseFindings,
+  detailedAnalysis,
+  analysisVisibilityNotice,
+  localizeCitationReason,
+  citationCheckerSection,
+} = require('../src/html');
 
 describe('author-only detailed analysis rendering', () => {
   it('parses findings_json from objects and JSON strings, and ignores invalid values', () => {
@@ -135,6 +141,71 @@ describe('author-only detailed analysis rendering', () => {
     ]);
     assert.match(html, /A hivatkozott munka nem található az OpenAlex vagy a Crossref adatbázisban/);
     assert.doesNotMatch(html, /cited work not found in OpenAlex or Crossref/);
+  });
+
+  it('renders citation-checker results in Hungarian and English and omits missing data', () => {
+    const checker = {
+      status: 'ok',
+      summary: {
+        references: { checked: 2, correct: 1, minor: 0, major: 1, skipped: 0 },
+        claims: { checked: 1, supported: 1, inconclusive: 0, no_fulltext: 0 },
+      },
+      references: [
+        {
+          id: 'ref-1',
+          title: 'Attention Is All You Need',
+          authors: 'Ashish Vaswani',
+          year: 2017,
+          status: 'CORRECT',
+          matched_source: 'openalex',
+          discrepancies: [],
+          urls: ['https://openalex.org/W1'],
+        },
+        {
+          id: 'ref-2',
+          title: '<script>bad-ref</script>',
+          status: 'MAJOR_INCONSISTENCY',
+          matched_source: null,
+          discrepancies: ['title mismatch'],
+          urls: ['javascript:alert(1)'],
+        },
+      ],
+      claims: [
+        {
+          ref_id: 'ref-1',
+          claim: 'Transformers rely on attention.',
+          verdict: 'SUPPORTED',
+          rationale: 'The cited paper states this.',
+          evidence: ['The dominant sequence transduction models are based on attention.'],
+        },
+      ],
+    };
+    const hu = detailedAnalysis('hu', [{ model_name: 'model-a', citation_accuracy: 8, originality: 7, methodology: 8, findings_json: {} }], checker);
+    assert.match(hu, /Antigravity hivatkozás-ellenőrzés/);
+    assert.match(hu, /helyes/);
+    assert.match(hu, /jelentős eltérés/);
+    assert.match(hu, /alátámasztott/);
+    assert.match(hu, /Attention Is All You Need/);
+    assert.match(hu, /The dominant sequence transduction models are based on attention/);
+    assert.match(hu, /&lt;script&gt;bad-ref&lt;\/script&gt;/);
+    assert.doesNotMatch(hu, /<script>bad-ref<\/script>/);
+    assert.doesNotMatch(hu, /href="javascript:/);
+
+    const en = citationCheckerSection('en', checker);
+    assert.match(en, /Antigravity citation check/);
+    assert.match(en, /minor inconsistency|major inconsistency/);
+    assert.match(en, /supported/);
+    assert.match(en, /full text unavailable|Checked claims/);
+
+    const omitted = detailedAnalysis('hu', [
+      { model_name: 'legacy-model', citation_accuracy: 5, originality: 5, methodology: 5, findings_json: {} },
+    ]);
+    assert.doesNotMatch(omitted, /Antigravity hivatkozás-ellenőrzés/);
+
+    const failed = citationCheckerSection('hu', { status: 'failed', error: 'timeout' });
+    assert.match(failed, /A hivatkozás-ellenőrzés nem futott le/);
+    const failedEn = citationCheckerSection('en', { status: 'failed', error: 'timeout' });
+    assert.match(failedEn, /The citation check did not complete/);
   });
 
   it('renders the public and submit analysis-visibility notices in Hungarian and English', () => {

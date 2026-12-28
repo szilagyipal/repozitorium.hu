@@ -419,6 +419,7 @@ class WorkerMockTests(unittest.TestCase):
         with mock.patch.object(worker, "pdf_to_text", return_value="Extracted paper text that is long enough to screen."), \
              mock.patch.object(worker, "collect_references", return_value=([], "pdf_reference_list")), \
              mock.patch.object(worker, "build_evidence", return_value=[]), \
+             mock.patch.object(worker, "run_citation_checker_prepass", return_value={"status": "skipped"}), \
              mock.patch.object(worker, "call_model", side_effect=fake_call), \
              mock.patch.object(worker, "save_run"):
             report = worker.process_job(FakeSite(), {"id": 7}, 3)
@@ -555,6 +556,302 @@ class WorkerMockTests(unittest.TestCase):
         self.assertNotIn("SCREENING_API_TOKEN", worker.child_env())
         self.assertNotIn("abcd1234", written)
         self.assertIn("[redacted]", written)
+
+    def sample_extraction(self):
+        return {
+            "references": [
+                {
+                    "id": "ref-1",
+                    "title": "Attention Is All You Need",
+                    "authors": ["Ashish Vaswani"],
+                    "year": 2017,
+                    "journal": "NeurIPS",
+                    "volume": "",
+                    "pages": "",
+                    "doi": "10.0000/attention",
+                    "urls": [],
+                    "publisher": "",
+                    "guessed_type": "article",
+                },
+                {
+                    "id": "ref-2",
+                    "title": "Invented citation",
+                    "authors": "Nobody",
+                    "year": 2021,
+                    "journal": "JMLR",
+                    "volume": "",
+                    "pages": "",
+                    "doi": "",
+                    "urls": [],
+                    "publisher": "",
+                    "guessed_type": "article",
+                },
+            ],
+            "citations": [
+                {
+                    "attributed_points": [
+                        {
+                            "text": "Transformers rely on attention.",
+                            "directly_verifiable": True,
+                            "unambiguously_attributed": True,
+                            "snippet_index": 0,
+                        }
+                    ],
+                    "reference_ids": ["ref-1"],
+                    "snippets": ["Transformers rely on attention."],
+                }
+            ],
+            "general_context": "example",
+        }
+
+    def sample_verification(self):
+        return [
+            {
+                "ref_id": "ref-1",
+                "status": "CORRECT",
+                "matched_source": "openalex",
+                "matched_fields": ["title", "year"],
+                "discrepancies": [],
+                "openalex_id": "W1",
+                "crossref_doi": "10.0000/attention",
+                "arxiv_id": None,
+                "source_urls": ["https://openalex.org/W1"],
+                "fulltext_source": "arxiv",
+                "fulltext_url": "https://arxiv.org/pdf/1706.03762",
+            },
+            {
+                "ref_id": "ref-2",
+                "status": "MAJOR_INCONSISTENCY",
+                "matched_source": None,
+                "matched_fields": [],
+                "discrepancies": [{"field": "title", "cited": "Invented citation", "found": ""}],
+                "openalex_id": None,
+                "crossref_doi": None,
+                "arxiv_id": None,
+                "source_urls": [],
+                "fulltext_source": None,
+                "fulltext_url": None,
+            },
+        ]
+
+    def sample_fact_check(self):
+        return [
+            {
+                "ref_id": "ref-1",
+                "claim": "Transformers rely on attention.",
+                "verdict": "SUPPORTED",
+                "evidence": ["The dominant sequence transduction models are based on attention."],
+                "rationale": "The cited paper states this directly.",
+                "evidence_full": "full passage",
+                "evidence_tags": ["quote"],
+            }
+        ]
+
+    def test_citation_checker_parses_artifacts_with_and_without_claims(self):
+        with_claims = worker.normalize_citation_checker(
+            self.sample_extraction(), self.sample_verification(), self.sample_fact_check()
+        )
+        self.assertEqual(with_claims["status"], "ok")
+        self.assertEqual(with_claims["summary"]["references"]["correct"], 1)
+        self.assertEqual(with_claims["summary"]["references"]["major"], 1)
+        self.assertEqual(with_claims["references"][0]["title"], "Attention Is All You Need")
+        self.assertEqual(with_claims["references"][0]["authors"], "Ashish Vaswani")
+        self.assertEqual(with_claims["claims"][0]["verdict"], "SUPPORTED")
+        self.assertTrue(with_claims["claims"][0]["evidence"])
+
+        without_claims = worker.normalize_citation_checker(
+            self.sample_extraction(), self.sample_verification(), None
+        )
+        self.assertEqual(without_claims["claims"], [])
+        self.assertEqual(without_claims["summary"]["claims"]["checked"], 0)
+
+        artifact_dir = tempfile.mkdtemp(prefix="citation-checker-parse-")
+        with open(os.path.join(artifact_dir, "extraction.json"), "w", encoding="utf-8") as handle:
+            json.dump(self.sample_extraction(), handle)
+        with open(os.path.join(artifact_dir, "verification.json"), "w", encoding="utf-8") as handle:
+            json.dump(self.sample_verification(), handle)
+        loaded = worker.load_citation_checker_artifacts(artifact_dir)
+        self.assertEqual(loaded["status"], "ok")
+        self.assertEqual(len(loaded["references"]), 2)
+
+    def test_citation_checker_failure_falls_back_without_failing_the_job(self):
+        previous = os.environ.get("ANTIGRAVITY_CITATION_CHECKER_ENABLED")
+        os.environ["ANTIGRAVITY_CITATION_CHECKER_ENABLED"] = "1"
+        try:
+            with mock.patch.object(worker.subprocess, "run", side_effect=FileNotFoundError("agy missing")):
+                result = worker.run_citation_checker_prepass(b"%PDF-fake", 11)
+            self.assertEqual(result["status"], "failed")
+            self.assertIn("agy missing", result["error"])
+            prompt = worker.evidence_prompt(
+                {"title": "Paper", "authors_json": "[]", "abstract": "A", "doi": None},
+                "Paper text long enough for screening.",
+                [],
+                "pdf_reference_list",
+                result,
+            )
+            self.assertIn("CITATION-CHECKER FINDINGS", prompt)
+            self.assertIn("did not complete", prompt)
+        finally:
+            if previous is None:
+                os.environ.pop("ANTIGRAVITY_CITATION_CHECKER_ENABLED", None)
+            else:
+                os.environ["ANTIGRAVITY_CITATION_CHECKER_ENABLED"] = previous
+
+        os.environ["ANTIGRAVITY_CITATION_CHECKER_ENABLED"] = "0"
+        try:
+            skipped = worker.run_citation_checker_prepass(b"%PDF-fake", 12)
+            self.assertEqual(skipped["status"], "skipped")
+        finally:
+            if previous is None:
+                os.environ.pop("ANTIGRAVITY_CITATION_CHECKER_ENABLED", None)
+            else:
+                os.environ["ANTIGRAVITY_CITATION_CHECKER_ENABLED"] = previous
+
+    def test_citation_checker_prompt_is_injected_for_both_scoring_models(self):
+        checker = worker.normalize_citation_checker(
+            self.sample_extraction(), self.sample_verification(), self.sample_fact_check()
+        )
+        paper = {
+            "title": "Example English paper",
+            "authors_json": "[\"Example Author\"]",
+            "abstract": "Abstract",
+            "doi": None,
+        }
+        prompt = worker.build_prompt(paper, "English paper text about citations.", [], "pdf_reference_list", checker)
+        self.assertIn("CITATION-CHECKER FINDINGS", prompt)
+        self.assertIn("major=1", prompt)
+        self.assertIn("MAJOR_INCONSISTENCY", prompt)
+        self.assertIn("SUPPORTED", prompt)
+        self.assertIn("Integrate and explain these citation-checker findings in Hungarian", prompt)
+        self.assertIn("Write ALL free-text findings in clear, natural academic Hungarian", prompt)
+
+        seen = []
+
+        def fake_call(spec, prompt_text):
+            seen.append((spec, prompt_text))
+            scores = {"citation_accuracy": 8, "originality": 7, "methodology": 8}
+            return {
+                "spec": spec,
+                "provider": spec.split(":", 1)[0],
+                "model": spec.split(":", 1)[1],
+                "scores": scores,
+                "parsed": {**scores, "summary": "ok", "citations": []},
+                "usage": {},
+                "seconds": 0.1,
+            }
+
+        paper_job = {
+            "title": "Example paper",
+            "authors_json": "[\"Example Author\"]",
+            "abstract": "Abstract",
+            "doi": None,
+            "references_text": "",
+        }
+        state = {"runs": [], "status": "queued"}
+
+        class FakeSite:
+            def job(self, job_id):
+                return {"job": {"id": job_id, "status": state["status"]}, "paper": paper_job, "runs": list(state["runs"])}
+
+            def job_file(self, job_id):
+                return b"%PDF-fake"
+
+            def submit_model(self, job_id, payload):
+                state["runs"].append({
+                    "model_name": payload["model_name"],
+                    "citation_accuracy": payload["citation_accuracy"],
+                    "originality": payload["originality"],
+                    "methodology": payload["methodology"],
+                    "findings": payload["findings"],
+                })
+                state["status"] = "completed" if len(state["runs"]) >= 2 else "screening"
+                return {"job": {"status": state["status"]}}
+
+        with mock.patch.object(worker, "pdf_to_text", return_value="Extracted paper text that is long enough to screen."), \
+             mock.patch.object(worker, "collect_references", return_value=([], "pdf_reference_list")), \
+             mock.patch.object(worker, "build_evidence", return_value=[]), \
+             mock.patch.object(worker, "run_citation_checker_prepass", return_value=checker), \
+             mock.patch.object(worker, "call_model", side_effect=fake_call), \
+             mock.patch.object(worker, "save_run"):
+            worker.process_job(FakeSite(), {"id": 21}, 3)
+
+        self.assertEqual([item[0] for item in seen], ["grok:grok-4.7", "antigravity:gemini-helium-high"])
+        for _spec, prompt_text in seen:
+            self.assertIn("CITATION-CHECKER FINDINGS", prompt_text)
+            self.assertIn("Invented citation", prompt_text)
+            self.assertIn("Transformers rely on attention.", prompt_text)
+        self.assertEqual(state["runs"][0]["findings"]["citation_checker"]["status"], "ok")
+        self.assertEqual(state["runs"][1]["findings"]["citation_checker"]["claims"][0]["verdict"], "SUPPORTED")
+
+    def test_citation_checker_cli_uses_headless_agy_flags_and_child_env(self):
+        previous_home = os.environ.get("HOME")
+        previous_path = os.environ.get("PATH")
+        previous_key = os.environ.get("OPENALEX_API_KEY")
+        previous_model = os.environ.get("ANTIGRAVITY_CITATION_CHECKER_MODEL")
+        home = tempfile.mkdtemp(prefix="citation-checker-home-")
+        os.environ["HOME"] = home
+        os.environ["PATH"] = "/usr/bin:/bin"
+        os.environ["OPENALEX_API_KEY"] = "openalex-test-key"
+        os.environ["ANTIGRAVITY_CITATION_CHECKER_MODEL"] = "flash"
+        seen = {}
+
+        def fake_run(args, **kwargs):
+            seen["args"] = args
+            seen["cwd"] = kwargs.get("cwd")
+            seen["env"] = kwargs.get("env")
+            artifact_dir = kwargs.get("cwd")
+            license_dir = os.path.join(artifact_dir, ".licenses")
+            self.assertTrue(os.path.isfile(os.path.join(license_dir, "citation_checker_LICENSE.txt")))
+            self.assertTrue(os.path.isfile(os.path.join(license_dir, "paper_finder_LICENSE.txt")))
+            self.assertTrue(os.path.isfile(os.path.join(artifact_dir, "manuscript.pdf")))
+            with open(os.path.join(artifact_dir, "extraction.json"), "w", encoding="utf-8") as handle:
+                json.dump(self.sample_extraction(), handle)
+            with open(os.path.join(artifact_dir, "verification.json"), "w", encoding="utf-8") as handle:
+                json.dump(self.sample_verification(), handle)
+            with open(os.path.join(artifact_dir, "fact_check.json"), "w", encoding="utf-8") as handle:
+                json.dump(self.sample_fact_check(), handle)
+            return mock.Mock(returncode=0, stdout=b"ok", stderr=b"")
+
+        try:
+            env = worker.child_env()
+            self.assertIn(os.path.join(home, ".local", "bin"), env["PATH"].split(os.pathsep))
+            self.assertEqual(env["OPENALEX_API_KEY"], "openalex-test-key")
+            with mock.patch.object(worker.subprocess, "run", side_effect=fake_run):
+                result = worker.run_citation_checker_prepass(b"%PDF-manuscript", 33)
+            self.assertEqual(result["status"], "ok")
+            args = seen["args"]
+            self.assertEqual(args[0], worker.AGY_BIN)
+            self.assertIn("--print", args)
+            self.assertIn("--mode", args)
+            self.assertEqual(args[args.index("--mode") + 1], "auto")
+            self.assertIn("--dangerously-skip-permissions", args)
+            self.assertIn("--add-dir", args)
+            self.assertIn("--print-timeout", args)
+            self.assertIn("--model", args)
+            self.assertEqual(args[args.index("--model") + 1], "flash")
+            self.assertNotIn("--sandbox", args)
+            self.assertNotIn("--disable-slash-commands", args)
+            printed = args[args.index("--print") + 1]
+            self.assertIn("Steps 0-3", printed)
+            self.assertIn("Skip Step 4", printed)
+            self.assertIn(os.path.join(home, ".local", "bin"), seen["env"]["PATH"].split(os.pathsep))
+        finally:
+            if previous_home is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = previous_home
+            if previous_path is None:
+                os.environ.pop("PATH", None)
+            else:
+                os.environ["PATH"] = previous_path
+            if previous_key is None:
+                os.environ.pop("OPENALEX_API_KEY", None)
+            else:
+                os.environ["OPENALEX_API_KEY"] = previous_key
+            if previous_model is None:
+                os.environ.pop("ANTIGRAVITY_CITATION_CHECKER_MODEL", None)
+            else:
+                os.environ["ANTIGRAVITY_CITATION_CHECKER_MODEL"] = previous_model
 
 
 if __name__ == "__main__":

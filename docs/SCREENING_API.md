@@ -67,6 +67,8 @@ Rules enforced by the app:
 
 The worker's models are Grok 4.7 `grok-4.7`, Gemini Helium High `gemini-helium-high`, and, when a third model is required, Gemini Neon High `gemini-4-neon-high`.
 
+The worker may also include a compact `citation_checker` object in each model's `findings`. The website copies that object into the combined screening result and shows it only to the author. Public paper pages receive scores only.
+
 ## Rechecks
 
 `GET /api/screening/rechecks`
