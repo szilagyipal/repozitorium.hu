@@ -55,8 +55,41 @@ function modelsDisagree(runs, threshold) {
   return maxDisagreement(runs) >= Number(threshold);
 }
 
+function parseRunFindings(run) {
+  const value = run && run.findings_json;
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+function citationCheckerFromRuns(runs) {
+  for (const run of runs || []) {
+    const findings = parseRunFindings(run);
+    if (findings.citation_checker && typeof findings.citation_checker === 'object') {
+      return findings.citation_checker;
+    }
+  }
+  return null;
+}
+
+function citationCheckerFromResult(result) {
+  if (!result) return null;
+  const findings = parseRunFindings({ findings_json: result.findings_json });
+  if (findings.citation_checker && typeof findings.citation_checker === 'object') {
+    return findings.citation_checker;
+  }
+  return null;
+}
+
 function mergeFindings(runs) {
-  return {
+  const merged = {
     limits: [
       'A score reflects an AI assessment, not a peer review and not a finding by a journal or institution.',
       'A citation that could not be checked because no permitted copy was available is reported as unchecked, not as invalid.',
@@ -68,9 +101,12 @@ function mergeFindings(runs) {
       citation_accuracy: Number(run.citation_accuracy),
       originality: Number(run.originality),
       methodology: Number(run.methodology),
-      findings: typeof run.findings_json === 'string' ? JSON.parse(run.findings_json) : run.findings_json,
+      findings: parseRunFindings(run),
     })),
   };
+  const citationChecker = citationCheckerFromRuns(runs);
+  if (citationChecker) merged.citation_checker = citationChecker;
+  return merged;
 }
 
 module.exports = {
@@ -80,4 +116,6 @@ module.exports = {
   maxDisagreement,
   modelsDisagree,
   mergeFindings,
+  citationCheckerFromRuns,
+  citationCheckerFromResult,
 };

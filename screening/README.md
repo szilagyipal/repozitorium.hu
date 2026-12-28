@@ -18,6 +18,8 @@ Do not commit screening tokens, downloaded papers, source copies, or CLI login f
 - Python 3 that can extract PDF text. The worker uses `pdftotext` when that command is on `PATH`. If `pdftotext` is missing, it uses PyMuPDF from the same Python interpreter. The Mac mini has neither `pdftotext` nor Homebrew. Its system Python 3.9 already has PyMuPDF 1.26.5, which extracted Hungarian `ő` and `ű` in testing. Check the interpreter with `/usr/bin/python3 -c "import fitz"`. If neither extractor is available, the worker stops and names the interpreter.
 - Official Grok Build CLI at `~/.grok/bin/grok`, already signed in
 - Official Antigravity CLI at `/Applications/Gemini.app/Contents/Helpers/agy`, already signed in
+- Scientific Literature plugin v1.1.0, including the `citation-checker` skill, installed in Antigravity
+- `uv` 0.14.0 on `~/.local/bin` (the worker adds that directory to the child `PATH`)
 - Website base URL and `SCREENING_API_TOKEN`
 
 The worker uses the CLIs' existing sign-in. It does not read, extract, or reuse login tokens.
@@ -36,7 +38,12 @@ The worker checks `agy login --status` and `agy usage --json` before an Antigrav
 | --- | --- |
 | `REPOZITORIUM_BASE_URL` | Website base URL. Production: `https://repozitorium.hu`. |
 | `SCREENING_API_TOKEN` | Bearer token for the screening API. |
-| `OPENALEX_API_KEY`, `CORE_API_KEY` | Optional scholarly metadata and open-access full text. |
+| `OPENALEX_API_KEY`, `CORE_API_KEY` | Optional scholarly metadata and open-access full text. The citation-checker pre-pass also uses `OPENALEX_API_KEY` when it is set. |
+| `CROSSREF_API_KEY`, `USER_EMAIL` | Optional values passed through to the citation-checker pre-pass when set. |
+| `ANTIGRAVITY_CITATION_CHECKER_ENABLED` | Default `1`. Set `0` to skip the citation-checker pre-pass. |
+| `ANTIGRAVITY_CITATION_CHECKER_TIMEOUT` | Citation-checker timeout in seconds. Default `1800`. |
+| `ANTIGRAVITY_CITATION_CHECKER_MODEL` | Optional Antigravity model for the pre-pass. If unset, the skill uses its default tiers. |
+| `CITATION_CHECKER_MODEL`, `CITATION_CHECKER_PARSE_MODEL`, `CITATION_CHECKER_COMPARE_MODEL`, `CITATION_CHECKER_DATACLASS_MODEL`, `CITATION_CHECKER_CLAIM_MODEL` | Optional skill-level model overrides passed through when set. |
 | `GROK_BIN` | Default `~/.grok/bin/grok`. |
 | `AGY_BIN` | Default `/Applications/Gemini.app/Contents/Helpers/agy`. |
 | `SCREENING_MODEL_1` | Default `grok:grok-4.7`. |
@@ -46,7 +53,7 @@ The worker checks `agy login --status` and `agy usage --json` before an Antigrav
 | `SCREENING_LEGIT_SOURCES_DIR` | Legitimate local copies. Default: `screening/legitimate-sources`. |
 | `SCREENING_POLL_SECONDS` | Poll interval for `loop`. Default `900`. |
 
-Child CLI processes receive a reduced environment. The screening token and API keys are not passed to them.
+Child CLI processes receive a reduced environment. The screening token is not passed to them. `$HOME/.local/bin` is added to `PATH` so `uv` can be found. When set, `OPENALEX_API_KEY`, `CROSSREF_API_KEY`, `USER_EMAIL`, and the `CITATION_CHECKER_*` model variables are passed through for the citation-checker skill.
 
 ## Commands
 
@@ -71,7 +78,7 @@ Grok is called with `--model grok-4.7`, `--prompt-file`, `--output-format json`,
 
 Antigravity is called with `--model`, `--mode plan`, `--sandbox`, `--disable-slash-commands`, `--output-format json`, and `--print-timeout 10m`. A warning said `--mode plan` has no effect while slash command expansion is disabled, though logs showed plan mode applied. Short prompts use the tested `--print` form. Longer prompts are sent on standard input so they stay within operating-system argument limits.
 
-The worker never passes `--always-approve` or `--dangerously-skip-permissions`. It validates that the model returned complete JSON with the three scores from 1 to 10. If a model call exits non-zero or returns prose instead of JSON, the worker retries that call once and logs a short sanitized reason with the exit code and a brief stdout or stderr snippet. Temporary directories are deleted afterwards. After every call, successful or failed, the worker deletes the Grok session and Antigravity conversation created by that call. Antigravity cleanup uses `agy conversations clean --yes <id>`. The worker also removes the Grok `prompt_history.jsonl` and session folder that belong to that call's temporary directory, the Antigravity `brain/<id>` transcript folder, and that conversation's entry in `last_conversations.json`. Cleanup failures are logged without paper text.
+Scoring calls never pass `--always-approve` or `--dangerously-skip-permissions`. The citation-checker pre-pass is a separate headless `agy` run and does pass `--dangerously-skip-permissions`, `--mode auto`, and `--add-dir` for its artifact directory. It does not use `--mode plan`, `--sandbox`, or `--disable-slash-commands`. The worker validates that each scoring model returned complete JSON with the three scores from 1 to 10. If a model call exits non-zero or returns prose instead of JSON, the worker retries that call once and logs a short sanitized reason with the exit code and a brief stdout or stderr snippet. Temporary directories are deleted afterwards. After every call, successful or failed, the worker deletes the Grok session and Antigravity conversation created by that call. Antigravity cleanup uses `agy conversations clean --yes <id>`. The worker also removes the Grok `prompt_history.jsonl` and session folder that belong to that call's temporary directory, the Antigravity `brain/<id>` transcript folder, and that conversation's entry in `last_conversations.json`. Cleanup failures are logged without paper text.
 
 These CLIs share storage with personal use. The worker does not rewrite `~/.grok/session_search.sqlite` or `conversation_summaries.db`, because changing those shared databases could damage unrelated conversations. After deletion, leftover bytes of the removed row can remain inside those database files. CLI logs may still contain conversation ids, but not the paper text. Credentials are not read or deleted.
 
@@ -82,15 +89,16 @@ When Pal asks to schedule the worker, copy the example plist to `~/Library/Launc
 ## What it does
 
 1. Lists jobs from `GET /api/screening/jobs` and downloads each PDF from `GET /api/screening/jobs/:id/file`.
-2. Extracts text with `pdftotext` when available, otherwise with PyMuPDF, and takes the longer of the PDF references and the references supplied by the author. PDF references come from a References or Bibliography heading when one is present. If the paper cites only in numbered footnotes, the worker uses a conservative footnote fallback and keeps entries that look like real citations.
-3. Resolves each reference by DOI, arXiv ID, or title search in OpenAlex, with Crossref as fallback.
-4. Obtains a permitted copy from an open-access PDF, CORE open-access full text, or a legitimate local copy. Otherwise the reference is marked `unchecked`.
-5. Sends the paper text and the evidence to Grok 4.7 and Gemini Helium High.
-6. Submits each result to `POST /api/screening/jobs/:id/models`. The website treats a difference of 3 or more points in any category as a substantial disagreement, combines scores by median, and refers unresolved cases to Pal. After each jobs run, the worker lists screening jobs again and logs any paper that is still queued, screening, or waiting for a third model.
-7. If the job is `awaiting_third_model`, runs Gemini Neon High and submits it.
-8. Rechecks published papers every three months for retractions, corrections, and later works with a near-identical title.
+2. Runs the Antigravity `citation-checker` skill as a pre-pass on `manuscript.pdf` (Steps 0–3 only; the Citation Check Viewer is skipped). The skill writes `extraction.json`, `verification.json`, and, when checkable claims exist, `fact_check.json`. If this pre-pass fails or times out, the worker logs a warning and continues with the existing reference check.
+3. Extracts text with `pdftotext` when available, otherwise with PyMuPDF, and takes the longer of the PDF references and the references supplied by the author. PDF references come from a References or Bibliography heading when one is present. If the paper cites only in numbered footnotes, the worker uses a conservative footnote fallback and keeps entries that look like real citations.
+4. Resolves each reference by DOI, arXiv ID, or title search in OpenAlex, with Crossref as fallback.
+5. Obtains a permitted copy from an open-access PDF, CORE open-access full text, or a legitimate local copy. Otherwise the reference is marked `unchecked`.
+6. Sends the paper text, the evidence, and a concise citation-checker summary to Grok 4.7 and Gemini Helium High. The author-only analysis remains in Hungarian and should explain the citation-checker findings.
+7. Submits each result to `POST /api/screening/jobs/:id/models`, including the compact `citation_checker` object. The website stores that object in `screening_results.findings_json` and shows it only on the author page `/account/papers/:id`. The website treats a difference of 3 or more points in any category as a substantial disagreement, combines scores by median, and refers unresolved cases to Pal. After each jobs run, the worker lists screening jobs again and logs any paper that is still queued, screening, or waiting for a third model.
+8. If the job is `awaiting_third_model`, runs Gemini Neon High and submits it.
+9. Rechecks published papers every three months for retractions, corrections, and later works with a near-identical title.
 
-Only metadata about cited works is stored in results. Source full texts are not stored or submitted.
+Only metadata about cited works is stored in results. Source full texts are not stored or submitted. Citation-checker evidence quotes are trimmed before they are stored.
 
 ## Known limitations
 

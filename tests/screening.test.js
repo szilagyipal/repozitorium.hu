@@ -2,7 +2,7 @@
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { combineScores, modelsDisagree, maxDisagreement } = require('../src/screening');
+const { combineScores, modelsDisagree, maxDisagreement, mergeFindings } = require('../src/screening');
 
 describe('screening score rules', () => {
   it('treats a difference of 3 or more points as a substantial disagreement', () => {
@@ -45,5 +45,23 @@ describe('screening score rules', () => {
     assert.equal(three.originality, 6);
     assert.equal(three.methodology, 6);
     assert.equal(three.overall, 6.33);
+  });
+
+  it('copies citation-checker findings into the combined screening result', () => {
+    const merged = mergeFindings([
+      {
+        model_name: 'grok:grok-4.7',
+        model_channel: 'local-computer',
+        citation_accuracy: 8,
+        originality: 7,
+        methodology: 8,
+        findings_json: {
+          summary: 'első modell',
+          citation_checker: { status: 'ok', summary: { references: { checked: 1 } } },
+        },
+      },
+    ]);
+    assert.equal(merged.citation_checker.status, 'ok');
+    assert.equal(merged.models[0].findings.summary, 'első modell');
   });
 });

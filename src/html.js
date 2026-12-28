@@ -272,12 +272,178 @@ function modelAnalysis(locale, run) {
   </article>`;
 }
 
-function detailedAnalysis(locale, runs) {
-  if (!runs || !runs.length) return '';
+function httpHref(url) {
+  const raw = textOrEmpty(url);
+  if (!/^https?:\/\//i.test(raw)) return '';
+  return raw;
+}
+
+function citationCheckerStatusKey(status) {
+  switch (String(status || '').trim().toUpperCase()) {
+    case 'CORRECT':
+      return 'correct';
+    case 'MINOR_INCONSISTENCY':
+      return 'minor';
+    case 'MAJOR_INCONSISTENCY':
+      return 'major';
+    case 'SKIPPED':
+      return 'skipped';
+    default:
+      return 'unknown';
+  }
+}
+
+function citationCheckerStatusLabel(locale, status) {
+  switch (citationCheckerStatusKey(status)) {
+    case 'correct':
+      return t(locale, 'citationCheckerStatusCorrect');
+    case 'minor':
+      return t(locale, 'citationCheckerStatusMinor');
+    case 'major':
+      return t(locale, 'citationCheckerStatusMajor');
+    case 'skipped':
+      return t(locale, 'citationCheckerStatusSkipped');
+    default:
+      return textOrEmpty(status);
+  }
+}
+
+function claimVerdictKey(verdict) {
+  switch (String(verdict || '').trim().toUpperCase()) {
+    case 'SUPPORTED':
+      return 'supported';
+    case 'INCONCLUSIVE':
+      return 'inconclusive';
+    case 'NO_FULLTEXT':
+      return 'no_fulltext';
+    default:
+      return 'unknown';
+  }
+}
+
+function claimVerdictLabel(locale, verdict) {
+  switch (claimVerdictKey(verdict)) {
+    case 'supported':
+      return t(locale, 'citationCheckerVerdictSupported');
+    case 'inconclusive':
+      return t(locale, 'citationCheckerVerdictInconclusive');
+    case 'no_fulltext':
+      return t(locale, 'citationCheckerVerdictNoFulltext');
+    default:
+      return textOrEmpty(verdict);
+  }
+}
+
+function citationCheckerFromRuns(runs) {
+  for (const run of runs || []) {
+    const findings = parseFindings(run && run.findings_json);
+    if (findings.citation_checker && typeof findings.citation_checker === 'object') {
+      return findings.citation_checker;
+    }
+  }
+  return null;
+}
+
+function citationCheckerSection(locale, citationChecker) {
+  if (!citationChecker || typeof citationChecker !== 'object') return '';
+  const status = String(citationChecker.status || '').trim().toLowerCase();
+  if (!status || status === 'skipped') return '';
+  if (status === 'failed') {
+    return `<section class="citation-checker">
+      <h3>${escapeHtml(t(locale, 'citationCheckerTitle'))}</h3>
+      <p class="meta">${escapeHtml(t(locale, 'citationCheckerFailed'))}</p>
+    </section>`;
+  }
+  if (status !== 'ok') return '';
+  const summary = citationChecker.summary && typeof citationChecker.summary === 'object' ? citationChecker.summary : {};
+  const refs = summary.references && typeof summary.references === 'object' ? summary.references : {};
+  const claims = summary.claims && typeof summary.claims === 'object' ? summary.claims : {};
+  const references = Array.isArray(citationChecker.references) ? citationChecker.references : [];
+  const claimRows = Array.isArray(citationChecker.claims) ? citationChecker.claims : [];
+  const referenceItems = references
+    .map((item) => {
+      const row = item && typeof item === 'object' ? item : {};
+      const badge = citationCheckerStatusLabel(locale, row.status);
+      const title = textOrEmpty(row.title) || textOrEmpty(row.id);
+      const source = textOrEmpty(row.matched_source);
+      const urls = Array.isArray(row.urls) ? row.urls.map(textOrEmpty).filter(Boolean) : [];
+      const discrepancies = Array.isArray(row.discrepancies) ? row.discrepancies.map(textOrEmpty).filter(Boolean) : [];
+      const urlHtml = urls
+        .map((url) => {
+          const href = httpHref(url);
+          return href
+            ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}</a>`
+            : escapeHtml(url);
+        })
+        .join(', ');
+      return `<li class="citation-item">
+        <p><span class="status-badge status-${escapeHtml(citationCheckerStatusKey(row.status))}">${escapeHtml(badge)}</span> ${escapeHtml(title)}</p>
+        ${row.id ? `<p class="meta">${escapeHtml(t(locale, 'citationCheckerRefId'))}: ${escapeHtml(row.id)}</p>` : ''}
+        ${row.authors || row.year ? `<p class="meta">${escapeHtml([textOrEmpty(row.authors), row.year].filter(Boolean).join(' · '))}</p>` : ''}
+        ${source ? `<p>${escapeHtml(t(locale, 'citationCheckerMatchedSource'))}: ${escapeHtml(source)}</p>` : ''}
+        ${urlHtml ? `<p>${escapeHtml(t(locale, 'citationCheckerUrls'))}: ${urlHtml}</p>` : ''}
+        ${
+          discrepancies.length
+            ? `<p>${escapeHtml(t(locale, 'citationCheckerDiscrepancies'))}: ${discrepancies.map((entry) => escapeHtml(entry)).join('; ')}</p>`
+            : ''
+        }
+      </li>`;
+    })
+    .join('');
+  const claimItems = claimRows
+    .map((item) => {
+      const row = item && typeof item === 'object' ? item : {};
+      const evidence = Array.isArray(row.evidence) ? row.evidence.map(textOrEmpty).filter(Boolean) : [];
+      return `<li class="citation-item">
+        <p><span class="status-badge status-${escapeHtml(claimVerdictKey(row.verdict))}">${escapeHtml(claimVerdictLabel(locale, row.verdict))}</span> ${escapeHtml(textOrEmpty(row.claim))}</p>
+        ${row.ref_id ? `<p class="meta">${escapeHtml(t(locale, 'citationCheckerRefId'))}: ${escapeHtml(row.ref_id)}</p>` : ''}
+        ${row.rationale ? `<p>${escapeHtml(t(locale, 'citationCheckerRationale'))}: ${escapeHtml(row.rationale)}</p>` : ''}
+        ${
+          evidence.length
+            ? `<p>${escapeHtml(t(locale, 'citationCheckerEvidence'))}:</p><ul class="concern-list">${evidence
+                .map((quote) => `<li>${escapeHtml(quote)}</li>`)
+                .join('')}</ul>`
+            : ''
+        }
+      </li>`;
+    })
+    .join('');
+  return `<section class="citation-checker">
+    <h3>${escapeHtml(t(locale, 'citationCheckerTitle'))}</h3>
+    <p class="meta">${escapeHtml(t(locale, 'citationCheckerNote'))}</p>
+    <dl class="citation-checker-metrics">
+      <div><dt>${escapeHtml(t(locale, 'citationCheckerRefsChecked'))}</dt><dd>${escapeHtml(refs.checked || 0)}</dd></div>
+      <div><dt>${escapeHtml(t(locale, 'citationCheckerStatusCorrect'))}</dt><dd>${escapeHtml(refs.correct || 0)}</dd></div>
+      <div><dt>${escapeHtml(t(locale, 'citationCheckerStatusMinor'))}</dt><dd>${escapeHtml(refs.minor || 0)}</dd></div>
+      <div><dt>${escapeHtml(t(locale, 'citationCheckerStatusMajor'))}</dt><dd>${escapeHtml(refs.major || 0)}</dd></div>
+      <div><dt>${escapeHtml(t(locale, 'citationCheckerStatusSkipped'))}</dt><dd>${escapeHtml(refs.skipped || 0)}</dd></div>
+      <div><dt>${escapeHtml(t(locale, 'citationCheckerClaimsChecked'))}</dt><dd>${escapeHtml(claims.checked || 0)}</dd></div>
+      <div><dt>${escapeHtml(t(locale, 'citationCheckerVerdictSupported'))}</dt><dd>${escapeHtml(claims.supported || 0)}</dd></div>
+      <div><dt>${escapeHtml(t(locale, 'citationCheckerVerdictInconclusive'))}</dt><dd>${escapeHtml(claims.inconclusive || 0)}</dd></div>
+      <div><dt>${escapeHtml(t(locale, 'citationCheckerVerdictNoFulltext'))}</dt><dd>${escapeHtml(claims.no_fulltext || 0)}</dd></div>
+    </dl>
+    ${
+      references.length
+        ? `<h4>${escapeHtml(t(locale, 'citationCheckerReferences'))}</h4><ul class="citation-list">${referenceItems}</ul>`
+        : ''
+    }
+    ${
+      claimRows.length
+        ? `<h4>${escapeHtml(t(locale, 'citationCheckerClaims'))}</h4><ul class="citation-list">${claimItems}</ul>`
+        : ''
+    }
+  </section>`;
+}
+
+function detailedAnalysis(locale, runs, citationChecker) {
+  const checker = citationChecker || citationCheckerFromRuns(runs);
+  const checkerHtml = citationCheckerSection(locale, checker);
+  if ((!runs || !runs.length) && !checkerHtml) return '';
   return `<section class="author-analysis">
     <h2>${escapeHtml(t(locale, 'detailedAnalysisTitle'))}</h2>
     <p class="meta">${escapeHtml(t(locale, 'detailedAnalysisNote'))}</p>
-    ${runs.map((run) => modelAnalysis(locale, run)).join('')}
+    ${checkerHtml}
+    ${(runs || []).map((run) => modelAnalysis(locale, run)).join('')}
   </section>`;
 }
 
@@ -292,4 +458,6 @@ module.exports = {
   detailedAnalysis,
   analysisVisibilityNotice,
   localizeCitationReason,
+  citationCheckerSection,
+  citationCheckerFromRuns,
 };

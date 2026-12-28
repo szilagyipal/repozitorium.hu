@@ -466,9 +466,40 @@ button.primary:hover, .button:hover { background: var(--color-accent-hover); }
 }
 
 .status-invalid,
-.status-retracted {
+.status-retracted,
+.status-major,
+.status-inconclusive {
   color: #8b1e1e;
   border-color: #8b1e1e;
+}
+
+.citation-checker {
+  padding-block: var(--space-300);
+  border-bottom: 0.0625rem solid var(--color-line);
+}
+
+.citation-checker h3 { margin-block-end: var(--space-100); }
+
+.citation-checker-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: var(--space-150) var(--space-300);
+  margin: var(--space-200) 0 var(--space-300);
+}
+
+.citation-checker-metrics div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-200);
+  border-bottom: 0.0625rem solid var(--color-line);
+  padding-block: var(--space-100);
+}
+
+.citation-checker-metrics dt { color: var(--color-muted); }
+
+.citation-checker-metrics dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .site-footer {
