@@ -43,7 +43,8 @@ This repository is the main hub for the website. The rules and methods of the pr
 - Citation accuracy, originality, and methodology are each scored from 1 to 10.
 - The overall score is the average of those three scores.
 - If the AI models disagree substantially, a third model is asked. If they still disagree, the paper is referred to the project owner for review.
-- No numeric threshold for what counts as a substantial disagreement has been decided.
+- A difference of 3 or more points in any category between AI models is a substantial disagreement.
+- The scores of the AI models are combined with the median for each category. For two values, the median is the average of the two. The overall score remains the average of the three category scores.
 
 ### After publication
 
@@ -54,13 +55,20 @@ This repository is the main hub for the website. The rules and methods of the pr
 ### Retention and account deletion
 
 - Unpublished submissions are kept until the author deletes them.
+- Published papers are kept until they are withdrawn.
+- Withdrawal notices are kept indefinitely.
 - When an author deletes their account, all of their unpublished submissions are deleted.
 - When an author deletes their account, they choose whether to keep or withdraw their published papers.
+- Consent records are deleted 5 years after the account is deleted or the related paper is deleted or withdrawn, whichever happens first. An anonymized account row is then removed when no remaining record needs it.
+- Expired sessions and verification or other email links are deleted within 30 days after they expire.
+- Website application activity and audit records are deleted after 1 year.
+- Screening worker work files are deleted within 30 days after the screening or recheck. Only the worker's own run files are deleted.
 
 ### Accounts, notifications, and public profiles
 
 - Authors can register an account and see their own papers and the outcome of the screening.
 - Verification emails and author notifications are sent from the project address repozitorium@jovogazdasag.eu.
+- Production mail is sent through Microsoft Graph over HTTPS, and only from repozitorium@jovogazdasag.eu.
 - An author may have a public profile showing their name, MTMT number and link, ORCID, and faculty affiliation.
 - The email address on a public profile is optional.
 
@@ -70,14 +78,17 @@ This repository is the main hub for the website. The rules and methods of the pr
 - The privacy contact is repozitorium@jovogazdasag.eu.
 - Authors must acknowledge the privacy notice and give consent before submitting.
 - The website is to comply with the relevant EU regulations.
-- The privacy notice and the submission consent are still drafts for review. They are not published, and they are not approved yet.
+- Pal approved the privacy terms. The approved privacy notice and consent texts are not stored in this public repository.
 
 ### Infrastructure
 
 - The domain repozitorium.hu is registered at Rackhost.
 - The website is hosted on GoDaddy Web Hosting (cPanel). `repozitorium.hu` is an addon domain there, with document root `public_html/repozitorium.hu`.
-- Cloudflare is the DNS provider. The nameservers at Rackhost were changed to Cloudflare. At the time of this update, public DNS lookups still showed the earlier nameservers, so propagation and HTTPS for the new site may still be pending.
+- Cloudflare is the DNS provider. HTTPS now works on `repozitorium.hu` and `www.repozitorium.hu`.
 - Papers are hosted on Google Drive at the start. The Drive storage stays private; the website is what makes a published paper downloadable.
+- The website uploads papers to Google Drive with the project owner's authorized personal Google account, `szilagyipal@gmail.com`, through OAuth. A service account is not used, because it generally cannot upload files into a personal Drive.
+- Drive access uses the `drive.file` scope. The website stores papers in private folders created by the app under `A REPOZITORIUM`.
+- The Google OAuth app is in production, and Drive authorization has been renewed.
 - This GitHub repository, containing the rules and methods, is public.
 
 ## 3. Proposed details
@@ -85,15 +96,11 @@ This repository is the main hub for the website. The rules and methods of the pr
 These are proposals only. They are not decided.
 
 - **Download and citation.** A published paper page would offer a download, a citation option, and a suggested reference, including export formats such as EndNote and RIS, and the DOI when one exists. The presentation would follow the example of SSRN.
-- **Drive organisation.** Papers are kept in private folders for new submissions, papers awaiting the author's confirmation, published papers, and withdrawn papers. A separate folder for each paper and its versions would be created once papers exist.
+- **Drive organisation.** A separate folder for each paper and its versions would be created once papers exist.
 - **Screening operation.** Submissions would be organised by the Academic Repository service, which may use other AI models directly, through other applications, or on the project owner's computers.
 - **Score presentation.** The four scores would be shown together, with a short explanation of what each score means.
 - **Withdrawal notice.** The public notice would state that the paper was withdrawn, without keeping the paper file or the screening results available.
 
 ## 4. Open questions
 
-- What counts as a substantial disagreement between AI models. No numeric threshold has been decided.
-- How the scores of several models are combined into the 1 to 10 scores shown to the author.
-- How long account data is kept after the account is deleted, apart from the deletion of unpublished submissions and the author's choice about published papers.
-- The exact text of the privacy notice and of the submission consent, which still need review and data-protection approval.
 - Whether permission for AI providers to train on uploaded papers should be a separate, optional consent.

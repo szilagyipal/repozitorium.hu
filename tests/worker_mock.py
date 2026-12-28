@@ -1,0 +1,411 @@
+#!/usr/bin/env python3
+"""Mocked checks for the screening worker. No real model or scholarly requests."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WORKER_PATH = os.path.join(ROOT, "screening", "worker.py")
+
+
+def load_worker():
+    work_dir = tempfile.mkdtemp(prefix="repozitorium-worker-")
+    os.environ["SCREENING_WORK_DIR"] = work_dir
+    os.environ["SCREENING_API_TOKEN"] = "test-screening-token"
+    os.environ["REPOZITORIUM_BASE_URL"] = "http://127.0.0.1:9"
+    spec = importlib.util.spec_from_file_location("screening_worker", WORKER_PATH)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+worker = load_worker()
+
+
+class WorkerMockTests(unittest.TestCase):
+    def test_reference_helpers(self):
+        self.assertEqual(worker.normalise_doi("https://doi.org/10.1000/XYZ."), "10.1000/xyz")
+        refs = worker.split_reference_block(
+            "[1] Example Author. A sufficiently long reference title. 2020.\n"
+            "[2] Other Author. Another sufficiently long reference title. 2021."
+        )
+        self.assertEqual(len(refs), 2)
+        text = "Introduction\n\nReferences\n[1] Example Author. A sufficiently long reference title. 2020.\n"
+        self.assertEqual(len(worker.references_from_pdf(text)), 1)
+        self.assertGreaterEqual(worker.title_similarity("A Study of Rivers", "A Study of Rivers. Journal. 2020."), 0.8)
+
+    def test_public_evidence_omits_source_text(self):
+        public = worker.public_evidence([
+            {"n": 1, "reference": "Example", "_source_excerpt": "secret full text", "_abstract": "abstract"}
+        ])
+        self.assertEqual(public, [{"n": 1, "reference": "Example"}])
+
+    def test_unavailable_copy_is_unchecked(self):
+        findings = worker.model_findings(
+            {
+                "provider": "gemini",
+                "model": "example",
+                "parsed": {"citations": [{"n": 1, "status": "problem", "note": "model note"}], "summary": "s"},
+            },
+            [{"n": 1, "reference": "Example reference text", "found": True, "full_text_status": "unavailable"}],
+            "pdf_reference_list",
+        )
+        self.assertEqual(findings["citations"][0]["status"], "unchecked")
+        self.assertIn("no permitted copy", findings["citations"][0]["reason"])
+
+    def test_piracy_hosts_are_blocked(self):
+        self.assertIsNone(worker.download_pdf("https://sci-hub.example/paper.pdf"))
+
+    def test_extract_json_from_fenced_model_output(self):
+        parsed = worker.extract_json('```json\n{"citation_accuracy": 8, "originality": 7, "methodology": 6}\n```')
+        self.assertEqual(parsed["originality"], 7)
+
+    def test_cli_calls_are_mocked_and_do_not_use_paid_apis(self):
+        model_json = json.dumps({
+            "citation_accuracy": 8,
+            "originality": 7,
+            "methodology": 9,
+            "summary": "ok",
+            "citations": [],
+        })
+        calls = []
+
+        def fake_cli(args, **kwargs):
+            calls.append(args)
+            self.assertNotIn("--always-approve", args)
+            self.assertNotIn("--dangerously-skip-permissions", args)
+            self.assertNotIn("GEMINI_API_KEY", kwargs.get("cwd", ""))
+            if args[1:] == ["usage", "--json"] and args[0] == worker.GROK_BIN:
+                return 1, "", "Error: `grok usage` can't show your plan's usage here yet. Run /usage inside grok instead."
+            if args[1:] == ["login", "--status"]:
+                return 0, "signed in", ""
+            if args[1:] == ["usage", "--json"] and args[0] == worker.AGY_BIN:
+                return 0, json.dumps(self.nested_usage(0.81, 0.99, 0)), ""
+            if args[1:3] == ["sessions", "delete"]:
+                return 0, "", ""
+            if args[1:4] == ["conversations", "clean", "--yes"]:
+                return 0, "", ""
+            if args[0] == worker.GROK_BIN:
+                self.assertIn("--prompt-file", args)
+                self.assertIn("--model", args)
+                self.assertIn("grok-4.7", args)
+                self.assertNotIn("grok-4.7-build", args)
+                self.assertIn("--sandbox", args)
+                self.assertIn("strict", args)
+                self.assertIn("dontAsk", args)
+                self.assertNotIn("GetMcpTools", args[args.index("--disallowed-tools") + 1])
+                return 0, json.dumps({"text": model_json, "sessionId": "sess-1", "usage": {}}), ""
+            if "--print" in args:
+                return 0, json.dumps({
+                    "conversation_id": "conv-1",
+                    "status": "SUCCESS",
+                    "response": model_json,
+                    "usage": {},
+                }), ""
+            raise AssertionError(args)
+
+        with mock.patch.object(worker, "run_cli", side_effect=fake_cli):
+            grok = worker.call_model("grok:grok-4.7", "prompt")
+            helium = worker.call_model("antigravity:gemini-helium-high", "prompt")
+        self.assertEqual(grok["scores"]["citation_accuracy"], 8)
+        self.assertEqual(helium["scores"]["methodology"], 9)
+        self.assertTrue(any(call[1:3] == ["sessions", "delete"] for call in calls))
+        self.assertTrue(any(call[1:4] == ["conversations", "clean", "--yes"] for call in calls))
+        with self.assertRaises(worker.PendingRetry):
+            worker.call_model("gemini:gemini-3.5-flash-lite", "prompt")
+        with self.assertRaises(worker.PendingRetry):
+            worker.call_model("nvidia:nvidia/nemotron-3.5-lightning-30b-a3b", "prompt")
+
+    def nested_usage(self, gemini_weekly, gemini_5h, claude_weekly, gemini_disabled=False):
+        gemini_weekly_bucket = {
+            "id": "gemini-weekly",
+            "name": "Weekly Limit Remaining",
+            "remaining_fraction": gemini_weekly,
+        }
+        if gemini_disabled:
+            gemini_weekly_bucket["disabled"] = True
+        return {
+            "groups": [
+                {
+                    "name": "Gemini Models",
+                    "buckets": [
+                        gemini_weekly_bucket,
+                        {
+                            "id": "gemini-5h",
+                            "name": "Five Hour Limit Remaining",
+                            "remaining_fraction": gemini_5h,
+                        },
+                    ],
+                },
+                {
+                    "name": "Claude and GPT models",
+                    "buckets": [
+                        {
+                            "id": "claude-weekly",
+                            "name": "Weekly Limit Remaining",
+                            "remaining_fraction": claude_weekly,
+                        },
+                    ],
+                },
+            ]
+        }
+
+    def test_nested_gemini_quota_uses_group_and_bucket_ids(self):
+        exhausted = self.nested_usage(0, 0, 0.4)
+        available = self.nested_usage(0.81, 0.99, 0)
+        disabled = self.nested_usage(0, 0.99, 0, gemini_disabled=True)
+        self.assertTrue(worker.gemini_quota_exhausted(exhausted))
+        self.assertFalse(worker.gemini_quota_exhausted(available))
+        self.assertFalse(worker.gemini_quota_exhausted(disabled))
+        names = [entry["name"] for entry in worker.walk_quota(exhausted)]
+        self.assertIn("Weekly Limit Remaining", names)
+        self.assertTrue(any(entry["group_name"] == "Gemini Models" for entry in worker.walk_quota(exhausted)))
+
+    def test_quota_exhaustion_leaves_the_call_pending(self):
+        def fake_cli(args, **kwargs):
+            if args[1:] == ["login", "--status"]:
+                return 0, "signed in", ""
+            if args[1:] == ["usage", "--json"]:
+                return 0, json.dumps(self.nested_usage(0, 0.2, 0.5)), ""
+            raise AssertionError("model CLI should not run after quota exhaustion")
+
+        with mock.patch.object(worker, "run_cli", side_effect=fake_cli):
+            with self.assertRaises(worker.PendingRetry):
+                worker.call_model("antigravity:gemini-helium-high", "prompt")
+
+    def test_incomplete_model_json_is_rejected(self):
+        with self.assertRaises(ValueError):
+            worker.validate_screening_json({"citation_accuracy": 8, "originality": 7})
+
+    def test_long_antigravity_prompt_uses_stdin(self):
+        model_json = json.dumps({
+            "citation_accuracy": 8,
+            "originality": 7,
+            "methodology": 9,
+            "summary": "ok",
+            "citations": [],
+        })
+        seen = {}
+
+        def fake_cli(args, **kwargs):
+            if args[1:] == ["login", "--status"]:
+                return 0, "signed in", ""
+            if args[1:] == ["usage", "--json"]:
+                return 0, json.dumps({"groups": [{"name": "Gemini Models", "remaining_fraction": 0.5}]}), ""
+            if args[1:4] == ["conversations", "clean", "--yes"]:
+                return 0, "", ""
+            seen["args"] = args
+            seen["stdin"] = kwargs.get("stdin_text")
+            line = json.dumps({
+                "event": "result",
+                "result": {"conversation_id": "conv-long", "status": "SUCCESS", "response": model_json, "usage": {}},
+            })
+            return 0, line, ""
+
+        long_prompt = "paper " * 30000
+        with mock.patch.object(worker, "run_cli", side_effect=fake_cli):
+            result = worker.call_model("antigravity:gemini-helium-high", long_prompt)
+        self.assertEqual(result["scores"]["originality"], 7)
+        self.assertIn("--input-format", seen["args"])
+        self.assertNotIn("--print", seen["args"])
+        self.assertIn("paper", seen["stdin"])
+
+    def test_process_job_uses_mocked_models_and_asks_a_third_after_disagreement(self):
+        paper = {
+            "title": "Example paper",
+            "authors_json": "[\"Example Author\"]",
+            "abstract": "Abstract",
+            "doi": None,
+            "references_text": "",
+        }
+        state = {"runs": [], "status": "queued"}
+
+        class FakeSite:
+            def job(self, job_id):
+                return {"job": {"id": job_id, "status": state["status"]}, "paper": paper, "runs": list(state["runs"])}
+
+            def job_file(self, job_id):
+                return b"%PDF-fake"
+
+            def submit_model(self, job_id, payload):
+                state["runs"].append({
+                    "model_name": payload["model_name"],
+                    "citation_accuracy": payload["citation_accuracy"],
+                    "originality": payload["originality"],
+                    "methodology": payload["methodology"],
+                })
+                if len(state["runs"]) == 2:
+                    state["status"] = "awaiting_third_model"
+                elif len(state["runs"]) >= 3:
+                    state["status"] = "completed"
+                return {"job": {"status": state["status"]}}
+
+        scores = [
+            {"citation_accuracy": 9, "originality": 9, "methodology": 9},
+            {"citation_accuracy": 4, "originality": 4, "methodology": 4},
+            {"citation_accuracy": 6, "originality": 6, "methodology": 6},
+        ]
+
+        def fake_call(spec, prompt):
+            current = scores[len(state["runs"])]
+            return {
+                "spec": spec,
+                "provider": spec.split(":", 1)[0],
+                "model": spec.split(":", 1)[1],
+                "scores": current,
+                "parsed": {**current, "summary": "mocked", "citations": []},
+                "usage": {},
+                "seconds": 0.1,
+            }
+
+        with mock.patch.object(worker, "pdf_to_text", return_value="Extracted paper text that is long enough to screen."), \
+             mock.patch.object(worker, "collect_references", return_value=([], "pdf_reference_list")), \
+             mock.patch.object(worker, "build_evidence", return_value=[]), \
+             mock.patch.object(worker, "call_model", side_effect=fake_call), \
+             mock.patch.object(worker, "save_run"):
+            report = worker.process_job(FakeSite(), {"id": 7}, 3)
+
+        self.assertEqual(len(report["models"]), 3)
+        self.assertEqual(report["models"][2]["role"], "third")
+        self.assertEqual(report["status_after"], "completed")
+        self.assertEqual(
+            [item["model"] for item in report["models"]],
+            ["grok:grok-4.7", "antigravity:gemini-helium-high", "antigravity:gemini-4-neon-high"],
+        )
+
+    def test_scanned_pdf_without_text_is_not_screened(self):
+        class FakeSite:
+            def job(self, job_id):
+                return {
+                    "job": {"id": job_id, "status": "queued"},
+                    "paper": {"title": "Scan", "references_text": ""},
+                    "runs": [],
+                }
+
+            def job_file(self, job_id):
+                return b"%PDF-scan"
+
+        with mock.patch.object(worker, "pdf_to_text", return_value=""):
+            report = worker.process_job(FakeSite(), {"id": 8}, 3)
+        self.assertIn("no extractable text", report["error"])
+
+    def test_recheck_uses_mocked_lookups(self):
+        submitted = {}
+
+        class FakeSite:
+            def published_file(self, public_id):
+                return b"%PDF-published"
+
+            def submit_recheck(self, recheck_id, payload):
+                submitted["payload"] = payload
+
+        with mock.patch.object(worker, "pdf_to_text", return_value="Published paper text\nReferences\n"), \
+             mock.patch.object(worker, "openalex", return_value=None), \
+             mock.patch.object(worker, "collect_references", return_value=([], "")), \
+             mock.patch.object(worker, "later_similar_works", return_value=[]), \
+             mock.patch.object(worker, "save_run"):
+            outcome = worker.process_recheck(FakeSite(), {"id": 3, "public_id": "abc", "title": "Published title"})
+
+        self.assertEqual(outcome["later_plagiarism"]["method"].startswith("OpenAlex title search"), True)
+        self.assertEqual(submitted["payload"]["recheck_id"], 3)
+
+    def test_missing_pdf_extractors_fail_clearly(self):
+        with mock.patch.object(worker.shutil, "which", return_value=None), \
+             mock.patch.object(worker, "load_pymupdf", return_value=None):
+            with self.assertRaises(RuntimeError) as raised:
+                worker.pdf_to_text(b"%PDF-fake")
+        self.assertIn("pdftotext or PyMuPDF", str(raised.exception))
+
+    def test_pymupdf_extracts_hungarian_text_when_pdftotext_is_missing(self):
+        module = worker.load_pymupdf()
+        if module is None:
+            self.skipTest("PyMuPDF is not installed in this test environment")
+        font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+        if not os.path.exists(font_path):
+            self.skipTest("A Unicode font is required to build the Hungarian test PDF")
+        document = module.open()
+        page = document.new_page()
+        page.insert_font(fontname="hung", fontfile=font_path)
+        page.insert_text((72, 72), "Árvíztűrő tükörfúrógép ő ű", fontname="hung")
+        data = document.tobytes()
+        document.close()
+        with mock.patch.object(worker.shutil, "which", return_value=None):
+            text = worker.pdf_to_text(data)
+        self.assertIn("ő", text)
+        self.assertIn("ű", text)
+
+    def test_pdftotext_is_used_when_it_is_installed(self):
+        calls = []
+
+        def fake_run(args, **kwargs):
+            calls.append(args)
+            return mock.Mock(stdout=("Extracted paper text that is long enough.".encode("utf-8")))
+
+        with mock.patch.object(worker.shutil, "which", return_value="/usr/bin/pdftotext"), \
+             mock.patch.object(worker.subprocess, "run", side_effect=fake_run):
+            text = worker.pdf_to_text(b"%PDF-fake")
+        self.assertIn("Extracted paper text", text)
+        self.assertEqual(calls[0][0], "pdftotext")
+
+    def test_cleanup_removes_only_this_call_leftovers(self):
+        home = tempfile.mkdtemp(prefix="repozitorium-home-")
+        previous_home = os.environ.get("HOME")
+        os.environ["HOME"] = home
+        try:
+            cwd = tempfile.mkdtemp(prefix="repozitorium-grok-")
+            group = os.path.join(home, ".grok", "sessions", "owned")
+            other = os.path.join(home, ".grok", "sessions", "personal")
+            os.makedirs(group)
+            os.makedirs(other)
+            with open(os.path.join(group, ".cwd"), "w", encoding="utf-8") as handle:
+                handle.write(cwd)
+            with open(os.path.join(group, "prompt_history.jsonl"), "w", encoding="utf-8") as handle:
+                handle.write("paper prompt")
+            with open(os.path.join(other, "prompt_history.jsonl"), "w", encoding="utf-8") as handle:
+                handle.write("personal")
+            before = set()
+            worker.cleanup_grok_call("", cwd, before)
+            self.assertFalse(os.path.exists(os.path.join(group, "prompt_history.jsonl")))
+            self.assertTrue(os.path.exists(os.path.join(other, "prompt_history.jsonl")))
+
+            brain = os.path.join(home, ".gemini", "antigravity-cli", "brain", "conv-owned")
+            other_brain = os.path.join(home, ".gemini", "antigravity-cli", "brain", "conv-personal")
+            os.makedirs(brain)
+            os.makedirs(other_brain)
+            cache = os.path.join(home, ".gemini", "antigravity-cli", "cache")
+            os.makedirs(cache)
+            with open(os.path.join(cache, "last_conversations.json"), "w", encoding="utf-8") as handle:
+                json.dump(["conv-owned", "conv-personal"], handle)
+            with mock.patch.object(worker, "run_cli", return_value=(0, "", "")):
+                worker.cleanup_antigravity_call("conv-owned")
+            self.assertFalse(os.path.exists(brain))
+            self.assertTrue(os.path.exists(other_brain))
+            with open(os.path.join(cache, "last_conversations.json"), encoding="utf-8") as handle:
+                self.assertEqual(json.load(handle), ["conv-personal"])
+        finally:
+            if previous_home is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = previous_home
+
+    def test_log_redacts_secrets(self):
+        os.environ["SCREENING_API_TOKEN"] = "screening-secret-value"
+        with mock.patch("sys.stderr") as stderr:
+            worker.log("using screening-secret-value and api_key=abcd1234")
+        written = "".join(call.args[0] for call in stderr.write.call_args_list)
+        self.assertNotIn("screening-secret-value", written)
+        self.assertNotIn("SCREENING_API_TOKEN", worker.child_env())
+        self.assertNotIn("abcd1234", written)
+        self.assertIn("[redacted]", written)
+
+
+if __name__ == "__main__":
+    result = unittest.main(verbosity=2, exit=False)
+    sys.exit(0 if result.result.wasSuccessful() else 1)
