@@ -43,7 +43,7 @@ Scholarly metadata comes from OpenAlex, with Crossref as a fallback. Open-access
 2. It extracts text with `pdftotext` when that command is available, otherwise with PyMuPDF, and collects references from the PDF or from the references supplied by the author, using the longer list. If the PDF has no References or Bibliography heading, numbered footnote citations are used when they look like real sources.
 3. It resolves each reference by DOI, arXiv ID, or title search, and records existence, match warnings, retractions, and corrections.
 4. It obtains a permitted copy when one is available. A cited work without a permitted copy is marked unchecked, not invalid.
-5. It sends the paper text and the evidence to the first two models and submits each model's scores and findings.
+5. It sends the paper text and the evidence to the first two models and submits each model's scores and findings. The author-only free-text analysis is written in Hungarian.
 6. If the website marks the job `awaiting_third_model`, the worker asks a third model and submits that result.
 7. Results stay private until the author reviews them and confirms publication.
 

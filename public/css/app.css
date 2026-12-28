@@ -390,6 +390,19 @@ button.primary:hover, .button:hover { background: var(--color-accent-hover); }
   margin-block-end: var(--space-300);
 }
 
+.notice {
+  max-width: var(--measure);
+  margin-block: var(--space-200) var(--space-300);
+  padding: var(--space-200);
+  border-inline-start: 0.1875rem solid var(--color-accent);
+  background: #f7f7f7;
+  color: var(--color-text);
+}
+
+.notice p {
+  max-width: none;
+}
+
 .scores { width: 100%; border-collapse: collapse; }
 .scores th, .scores td {
   text-align: start;

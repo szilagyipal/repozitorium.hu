@@ -2,7 +2,7 @@
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { parseFindings, detailedAnalysis } = require('../src/html');
+const { parseFindings, detailedAnalysis, analysisVisibilityNotice, localizeCitationReason } = require('../src/html');
 
 describe('author-only detailed analysis rendering', () => {
   it('parses findings_json from objects and JSON strings, and ignores invalid values', () => {
@@ -98,6 +98,61 @@ describe('author-only detailed analysis rendering', () => {
     assert.match(html, /invalid/);
     assert.match(html, /legacy-model/);
     assert.match(html, /unchecked/);
-    assert.match(html, /no permitted copy/);
+    assert.match(html, /No permitted copy of the cited work was available/);
+  });
+
+  it('maps stored English and Hungarian default citation reasons into the page language', () => {
+    assert.equal(
+      localizeCitationReason('hu', 'no permitted copy of the cited work was available'),
+      'A hivatkozott munka engedélyezett példánya nem volt elérhető.'
+    );
+    assert.equal(
+      localizeCitationReason('en', 'a hivatkozott munka engedélyezett példánya nem volt elérhető'),
+      'No permitted copy of the cited work was available.'
+    );
+    assert.equal(
+      localizeCitationReason(
+        'hu',
+        'cited work not found in OpenAlex or Crossref, and no permitted copy was available'
+      ),
+      'A hivatkozott munka nem található az OpenAlex vagy a Crossref adatbázisban, és engedélyezett példány sem volt elérhető.'
+    );
+    const html = detailedAnalysis('hu', [
+      {
+        model_name: 'model-a',
+        citation_accuracy: 7,
+        originality: 7,
+        methodology: 7,
+        findings_json: {
+          citations: [
+            {
+              status: 'unchecked',
+              reason: 'cited work not found in OpenAlex or Crossref, and no permitted copy was available',
+            },
+          ],
+        },
+      },
+    ]);
+    assert.match(html, /A hivatkozott munka nem található az OpenAlex vagy a Crossref adatbázisban/);
+    assert.doesNotMatch(html, /cited work not found in OpenAlex or Crossref/);
+  });
+
+  it('renders the public and submit analysis-visibility notices in Hungarian and English', () => {
+    assert.match(
+      analysisVisibilityNotice('hu', 'public'),
+      /Az AI által készített részletes elemzés csak a szerző számára érhető el/
+    );
+    assert.match(
+      analysisVisibilityNotice('en', 'public'),
+      /The detailed AI-generated analysis is available only to the author/
+    );
+    assert.match(
+      analysisVisibilityNotice('hu', 'submit'),
+      /kizárólag a szerző számára lesz elérhető/
+    );
+    assert.match(
+      analysisVisibilityNotice('en', 'submit'),
+      /will become publicly available once you approve publication/
+    );
   });
 });

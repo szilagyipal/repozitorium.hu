@@ -29,7 +29,7 @@ const {
   modelsDisagree,
   mergeFindings,
 } = require('./screening');
-const { layout, paperList, scoreTable, statusLabel, detailedAnalysis } = require('./html');
+const { layout, paperList, scoreTable, statusLabel, detailedAnalysis, analysisVisibilityNotice } = require('./html');
 const { anchor, linkifyEscaped } = require('./links');
 const { createSafeFetcher, SafeFetchError } = require('./safe-fetch');
 const { discoverPublications, materializeCandidate, optionalHttpUrl, safeHttpUrl } = require('./import-publications');
@@ -434,6 +434,7 @@ async function createApp(options = {}) {
             <p>${escapeHtml(paper.abstract)}</p>
             <p class="meta">${escapeHtml(t(req.locale, 'keywords'))}: ${escapeHtml(paper.keywords)}</p>
             <h2>${escapeHtml(t(req.locale, 'scoresTitle'))}</h2>
+            ${analysisVisibilityNotice(req.locale, 'public')}
             ${scoreTable(req.locale, result)}
             <h2>${escapeHtml(t(req.locale, 'references'))}</h2>
             <p>${linkifyEscaped(escapeHtml(paper.references_text), config.appUrl)}</p>
@@ -815,6 +816,7 @@ async function createApp(options = {}) {
     }
     const body = `
       <h1>${escapeHtml(t(req.locale, 'submitTitle'))}</h1>
+      ${analysisVisibilityNotice(req.locale, 'submit')}
       <p><a href="/submit/import">${escapeHtml(t(req.locale, 'importFromLink'))}</a></p>
       <p><a href="/privacy">${escapeHtml(t(req.locale, 'readPrivacy'))}</a> · <a href="/consent">${escapeHtml(t(req.locale, 'readConsent'))}</a></p>
       <form class="stack section-form" method="post" action="/submit" enctype="multipart/form-data">
@@ -971,6 +973,7 @@ async function createApp(options = {}) {
     }
     const body = `
       <h1>${escapeHtml(t(req.locale, 'importTitle'))}</h1>
+      ${analysisVisibilityNotice(req.locale, 'submit')}
       <p>${escapeHtml(t(req.locale, 'importLead'))}</p>
       <form class="stack" method="post" action="/submit/import">
         <input type="hidden" name="_csrf" value="${escapeHtml(req.session.csrf_token)}">
@@ -1047,6 +1050,7 @@ async function createApp(options = {}) {
         .join('');
       const body = `
         <h1>${escapeHtml(t(req.locale, 'importChoose'))}</h1>
+        ${analysisVisibilityNotice(req.locale, 'submit')}
         <p class="meta">${escapeHtml(session.source_url)}</p>
         <form class="stack" method="post" action="/submit/import/${escapeHtml(session.public_id)}">
           <input type="hidden" name="_csrf" value="${escapeHtml(req.session.csrf_token)}">
@@ -1292,6 +1296,7 @@ async function createApp(options = {}) {
               </fieldset>
               <button class="primary" type="submit">${escapeHtml(t(req.locale, 'draftSave'))}</button>
             </form>
+            ${analysisVisibilityNotice(req.locale, 'submit')}
             <form class="stack section-form" method="post" action="/account/papers/${paper.id}/submit-draft">
               <input type="hidden" name="_csrf" value="${escapeHtml(req.session.csrf_token)}">
               <fieldset>
