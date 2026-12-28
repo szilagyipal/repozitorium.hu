@@ -99,7 +99,43 @@ class WorkerMockTests(unittest.TestCase):
             "pdf_reference_list",
         )
         self.assertEqual(findings["citations"][0]["status"], "unchecked")
-        self.assertIn("no permitted copy", findings["citations"][0]["reason"])
+        self.assertEqual(findings["citations"][0]["reason"], worker.REASON_NO_PERMITTED_COPY)
+        self.assertIn("engedélyezett példánya", findings["citations"][0]["reason"])
+        self.assertNotIn("no permitted copy", findings["citations"][0]["reason"])
+
+    def test_missing_index_hit_reason_is_hungarian(self):
+        findings = worker.model_findings(
+            {
+                "provider": "gemini",
+                "model": "example",
+                "parsed": {"citations": [{"n": 1, "status": "unchecked", "note": "nincs találat"}], "summary": "s"},
+            },
+            [{"n": 1, "reference": "Unknown cited work", "found": False, "full_text_status": "unavailable"}],
+            "pdf_reference_list",
+        )
+        self.assertEqual(findings["citations"][0]["status"], "unchecked")
+        self.assertEqual(findings["citations"][0]["reason"], worker.REASON_NOT_FOUND_NO_COPY)
+        self.assertIn("OpenAlex", findings["citations"][0]["reason"])
+        self.assertIn("engedélyezett példány", findings["citations"][0]["reason"])
+        self.assertNotIn("cited work not found", findings["citations"][0]["reason"])
+
+    def test_prompts_require_hungarian_author_analysis(self):
+        paper = {
+            "title": "Example English paper",
+            "authors_json": "[\"Example Author\"]",
+            "abstract": "Abstract",
+            "doi": None,
+        }
+        prompt = worker.build_prompt(paper, "English paper text about citations.", [], "pdf_reference_list")
+        self.assertIn(worker.SYSTEM_RULES, prompt)
+        self.assertIn("Write ALL free-text findings in clear, natural academic Hungarian", prompt)
+        self.assertIn("whether the paper itself is in English or Hungarian", prompt)
+        self.assertIn("summary, originality_note, methodology_note, concerns, and citations[].note", prompt)
+        self.assertIn("Keep JSON keys in English", prompt)
+        self.assertIn("checked, unchecked, problem, verified, invalid, retracted", prompt)
+        self.assertIn("Keep exact paper titles, DOIs, ECLIs, URLs, and quoted reference strings verbatim", prompt)
+        self.assertNotIn("Write findings in English", prompt)
+        self.assertIn("Example English paper", prompt)
 
     def test_piracy_hosts_are_blocked(self):
         self.assertIsNone(worker.download_pdf("https://sci-hub.example/paper.pdf"))

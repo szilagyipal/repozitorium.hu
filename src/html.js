@@ -177,6 +177,43 @@ function citationStatusLabel(locale, citation) {
   }
 }
 
+const KNOWN_CITATION_REASONS = [
+  {
+    key: 'citationReasonNoCopy',
+    aliases: [
+      'no permitted copy',
+      'no permitted copy of the cited work was available',
+      'a hivatkozott munka engedélyezett példánya nem volt elérhető',
+      'a hivatkozott munka engedélyezett példánya nem volt elérhető.',
+    ],
+  },
+  {
+    key: 'citationReasonNotFound',
+    aliases: [
+      'cited work not found in openalex or crossref, and no permitted copy was available',
+      'a hivatkozott munka nem található az openalex vagy a crossref adatbázisban, és engedélyezett példány sem volt elérhető',
+      'a hivatkozott munka nem található az openalex vagy a crossref adatbázisban, és engedélyezett példány sem volt elérhető.',
+    ],
+  },
+];
+
+function localizeCitationReason(locale, reason) {
+  const raw = textOrEmpty(reason);
+  if (!raw) return '';
+  const normalized = raw.toLowerCase().replace(/\s+/g, ' ').replace(/[.]+$/, '');
+  for (const entry of KNOWN_CITATION_REASONS) {
+    if (entry.aliases.some((alias) => alias.replace(/[.]+$/, '') === normalized)) {
+      return t(locale, entry.key);
+    }
+  }
+  return raw;
+}
+
+function analysisVisibilityNotice(locale, kind) {
+  const key = kind === 'submit' ? 'analysisVisibilityNoticeSubmit' : 'analysisVisibilityNoticePublic';
+  return `<aside class="notice" role="note"><p>${escapeHtml(t(locale, key))}</p></aside>`;
+}
+
 function citationItem(locale, citation, index) {
   const item = citation && typeof citation === 'object' ? citation : {};
   const number = item.n != null && item.n !== '' ? item.n : index + 1;
@@ -184,7 +221,7 @@ function citationItem(locale, citation, index) {
   const status = citationStatusLabel(locale, item);
   const href = doiHref(item.doi);
   const doiText = textOrEmpty(item.doi);
-  const reason = textOrEmpty(item.reason);
+  const reason = localizeCitationReason(locale, item.reason);
   const modelNote = textOrEmpty(item.model_note) || textOrEmpty(item.note);
   const badge = status
     ? `<span class="status-badge status-${escapeHtml(citationStatusKey(item) || 'unknown')}">${escapeHtml(status)}</span>`
@@ -253,4 +290,6 @@ module.exports = {
   escapeHtml,
   parseFindings,
   detailedAnalysis,
+  analysisVisibilityNotice,
+  localizeCitationReason,
 };

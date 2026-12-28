@@ -6,6 +6,7 @@ const { createApp } = require('../src/app');
 const { closePool, query } = require('../src/db');
 const { minimalPdf } = require('../scripts/pdf');
 const { loadConfig } = require('../src/config');
+const { publicId, nowSql } = require('../src/crypto-util');
 
 function cookieJar() {
   const cookies = new Map();
@@ -194,7 +195,17 @@ describe('author-only detailed screening analysis', () => {
     assert.doesNotMatch(html, /Detailed analysis/);
     assert.doesNotMatch(html, /xss-91c3/);
     assert.doesNotMatch(html, /10.0000\/author.analysis/);
+    assert.doesNotMatch(html, /findings_json/);
   }
+
+  const PUBLIC_NOTICE_HU =
+    'Az AI által készített részletes elemzés csak a szerző számára érhető el, a nyilvánosság számára nem látható. A pontszámok azonban nyilvánosan elérhetőek.';
+  const PUBLIC_NOTICE_EN =
+    'The detailed AI-generated analysis is available only to the author and is not shown to the public. The scores, however, are publicly available.';
+  const SUBMIT_NOTICE_HU =
+    'Az AI által készített részletes elemzés kizárólag a szerző számára lesz elérhető, a nyilvánosság számára nem. A pontszámok azonban a közzététel jóváhagyása után a nyilvánosság számára is elérhetőek lesznek.';
+  const SUBMIT_NOTICE_EN =
+    'The detailed AI-generated analysis will be available only to the author and will not be shown to the public. The scores, however, will become publicly available once you approve publication.';
 
   it('shows detailed analysis only to the author before and after publication', async () => {
     const author = await registerAndLogin('author-analysis');
@@ -223,7 +234,17 @@ describe('author-only detailed screening analysis', () => {
 
     const publicPage = await request(null, `/papers/${paper.public_id}`);
     assert.equal(publicPage.status, 200);
-    assertPublicHidesAnalysis(await publicPage.text());
+    const publicHtml = await publicPage.text();
+    assertPublicHidesAnalysis(publicHtml);
+    assert.match(publicHtml, /class="notice"/);
+    assert.match(publicHtml, new RegExp(PUBLIC_NOTICE_HU.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+
+    const publicEn = await request(null, `/papers/${paper.public_id}?lang=en`);
+    assert.equal(publicEn.status, 200);
+    const publicEnHtml = await publicEn.text();
+    assertPublicHidesAnalysis(publicEnHtml);
+    assert.match(publicEnHtml, /class="notice"/);
+    assert.match(publicEnHtml, new RegExp(PUBLIC_NOTICE_EN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 
     const other = await registerAndLogin('other-analysis');
     const otherPublic = await request(other, `/papers/${paper.public_id}`);
@@ -236,5 +257,58 @@ describe('author-only detailed screening analysis', () => {
     const anonymousAccount = await request(null, `/account/papers/${paper.id}`);
     assert.equal(anonymousAccount.status, 302);
     assert.equal(anonymousAccount.headers.get('location'), '/login');
+  });
+
+  it('shows the analysis-visibility notice on submit, import, and draft pages', async () => {
+    const author = await registerAndLogin('notice-submit');
+
+    const submitHu = await (await request(author, '/submit')).text();
+    assert.match(submitHu, /class="notice"/);
+    assert.match(submitHu, new RegExp(SUBMIT_NOTICE_HU.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+
+    const submitEn = await (await request(author, '/submit?lang=en')).text();
+    assert.match(submitEn, /class="notice"/);
+    assert.match(submitEn, new RegExp(SUBMIT_NOTICE_EN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+
+    const importHu = await (await request(author, '/submit/import?lang=hu')).text();
+    assert.match(importHu, /class="notice"/);
+    assert.match(importHu, new RegExp(SUBMIT_NOTICE_HU.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+
+    const importEn = await (await request(author, '/submit/import?lang=en')).text();
+    assert.match(importEn, /class="notice"/);
+    assert.match(importEn, new RegExp(SUBMIT_NOTICE_EN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+
+    const users = await query(`SELECT id FROM users WHERE display_name = :name ORDER BY id DESC`, {
+      name: 'notice-submit',
+    });
+    await query(
+      `INSERT INTO papers
+        (public_id, submitter_id, title, abstract, keywords, academic_field, paper_language, doi, publication_year,
+         source_url, source_citation, authors_json, references_text, status, storage_folder, storage_key,
+         original_filename, mime_type, file_sha256, created_at, updated_at)
+       VALUES
+        (:public_id, :submitter, :title, :abstract, '', '', 'hu', '', '', '', '', :authors, '', 'draft',
+         'new_submissions', '', '', '', '', :now, :now)`,
+      {
+        public_id: publicId(),
+        submitter: users[0].id,
+        title: `Piszkozat ${Date.now()}`,
+        abstract: 'Draft abstract',
+        authors: JSON.stringify(['Elemző Szerző']),
+        now: nowSql(),
+      }
+    );
+    const drafts = await query(`SELECT id FROM papers WHERE submitter_id = :id AND status = 'draft' ORDER BY id DESC`, {
+      id: users[0].id,
+    });
+    const draftHu = await (await request(author, `/account/papers/${drafts[0].id}?lang=hu`)).text();
+    assert.match(draftHu, /Piszkozat átnézése/);
+    assert.match(draftHu, /class="notice"/);
+    assert.match(draftHu, new RegExp(SUBMIT_NOTICE_HU.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+
+    const draftEn = await (await request(author, `/account/papers/${drafts[0].id}?lang=en`)).text();
+    assert.match(draftEn, /Review draft/);
+    assert.match(draftEn, /class="notice"/);
+    assert.match(draftEn, new RegExp(SUBMIT_NOTICE_EN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   });
 });
