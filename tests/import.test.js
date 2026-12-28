@@ -9,12 +9,14 @@ const { minimalPdf } = require('../scripts/pdf');
 const {
   parseHtmlPublication,
   extractDoi,
+  extractSsrnId,
   normalizeInputUrl,
   discoverPublications,
   extractExplicitCitation,
   reconstructCitation,
   safeHttpUrl,
   optionalHttpUrl,
+  stripScholarlyAbstract,
 } = require('../src/import-publications');
 const { hashPassword, nowSql, publicId } = require('../src/crypto-util');
 const { createStorage } = require('../src/storage');
@@ -243,6 +245,299 @@ describe('publication import', () => {
     assert.match(again, /nem engedélyezett|not allowed/);
   });
 });
+
+const SSRN_DOI = '10.2139/ssrn.1920463';
+const SSRN_SUBMITTED_URL = 'https://papers.ssrn.com/sol3/papers.cfm?abstract_id=1920463';
+const SSRN_CROSSREF = {
+  message: {
+    title: ['How to Give a Meaningful Interpretation to the Efficiency Defence in European Competition Law?'],
+    author: [{ given: 'Pál', family: 'Szilágyi' }],
+    DOI: SSRN_DOI,
+    issued: { 'date-parts': [[2011]] },
+    URL: 'https://doi.org/10.2139/ssrn.1920463',
+    'container-title': [],
+    publisher: 'Elsevier BV',
+    abstract:
+      '<jats:p>The role of the efficiency defence in competition law.</jats:p><jats:p>This is a revised version of the previous working paper &amp; note.</jats:p>',
+  },
+};
+const SSRN_OPENALEX = {
+  title: 'How to Give a Meaningful Interpretation to the Efficiency Defence in European Competition Law?',
+  display_name: 'How to Give a Meaningful Interpretation to the Efficiency Defence in European Competition Law?',
+  publication_year: 2011,
+  doi: 'https://doi.org/10.2139/ssrn.1920463',
+  keywords: [{ display_name: 'efficiency defense' }, { display_name: 'merger control' }],
+  best_oa_location: { pdf_url: null, source: { display_name: 'SSRN Electronic Journal' } },
+  primary_location: { pdf_url: null, landing_page_url: 'https://doi.org/10.2139/ssrn.1920463' },
+  authorships: [{ author: { display_name: 'Pál Szilágyi' } }],
+};
+
+function scholarlyFetcher(options = {}) {
+  const seen = [];
+  return {
+    seen,
+    maxPdfBytes: 25 * 1024 * 1024,
+    maxHtmlBytes: 2 * 1024 * 1024,
+    async fetchUrl(url, fetchOptions = {}) {
+      seen.push({ url: String(url), headers: fetchOptions.headers || {} });
+      if (String(url).includes('127.0.0.1') || String(url).includes('169.254.169.254')) {
+        throw new SafeFetchError('blocked_address', 'The address is not allowed');
+      }
+      if (/papers\.ssrn\.com|ssrn\.com\/abstract=/i.test(url)) {
+        return {
+          status: 403,
+          headers: { 'content-type': 'text/html', 'cf-mitigated': 'challenge' },
+          buffer: Buffer.from('<html><title>Just a moment...</title><div id="challenge-platform"></div></html>'),
+          contentType: 'text/html',
+          finalUrl: url,
+        };
+      }
+      if (String(url).includes('api.crossref.org/works/10.2139')) {
+        return {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          buffer: Buffer.from(JSON.stringify(SSRN_CROSSREF)),
+          contentType: 'application/json',
+          finalUrl: url,
+        };
+      }
+      if (String(url).includes('api.openalex.org/works/')) {
+        return {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          buffer: Buffer.from(JSON.stringify(SSRN_OPENALEX)),
+          contentType: 'application/json',
+          finalUrl: url,
+        };
+      }
+      if (String(url).includes('publisher.example/blocked')) {
+        return {
+          status: 403,
+          headers: { 'content-type': 'text/html', 'cf-mitigated': 'challenge' },
+          buffer: Buffer.from('<html><title>Just a moment...</title></html>'),
+          contentType: 'text/html',
+          finalUrl: url,
+        };
+      }
+      if (String(url).includes('api.crossref.org/works/10.1000')) {
+        return {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          buffer: Buffer.from(
+            JSON.stringify({
+              message: {
+                title: ['Blocked publisher paper'],
+                author: [{ given: 'Ada', family: 'Author' }],
+                DOI: '10.1000/blocked.one',
+                issued: { 'date-parts': [[2024]] },
+                URL: 'https://publisher.example/blocked',
+                abstract: '<jats:p>Recovered from Crossref.</jats:p>',
+                'container-title': ['Journal of Examples'],
+              },
+            })
+          ),
+          contentType: 'application/json',
+          finalUrl: url,
+        };
+      }
+      if (options.pdfUrl && String(url) === options.pdfUrl) {
+        return {
+          status: 200,
+          headers: { 'content-type': 'application/pdf' },
+          buffer: minimalPdf('Open access paper', 'Body'),
+          contentType: 'application/pdf',
+          finalUrl: url,
+        };
+      }
+      return {
+        status: 404,
+        headers: {},
+        buffer: Buffer.from('missing'),
+        contentType: 'text/plain',
+        finalUrl: url,
+      };
+    },
+  };
+}
+
+describe('SSRN and blocked DOI import fallback', () => {
+  it('parses SSRN abstract URLs and DOI forms', () => {
+    assert.equal(extractSsrnId('https://papers.ssrn.com/sol3/papers.cfm?abstract_id=1920463'), '1920463');
+    assert.equal(extractSsrnId('https://papers.ssrn.com/sol3/papers.cfm?ABSTRACT_ID=1920463'), '1920463');
+    assert.equal(extractSsrnId('https://papers.ssrn.com/sol3/papers.cfm?abstractid=1920463'), '1920463');
+    assert.equal(extractSsrnId('https://ssrn.com/abstract=1920463'), '1920463');
+    assert.equal(extractSsrnId('https://www.ssrn.com/abstract=1920463'), '1920463');
+    assert.equal(extractSsrnId('https://doi.org/10.2139/ssrn.1920463'), '1920463');
+    assert.equal(extractSsrnId('https://dx.doi.org/10.2139/ssrn.1920463'), '1920463');
+    assert.equal(extractDoi('https://doi.org/10.2139/ssrn.1920463'), SSRN_DOI);
+  });
+
+  it('strips JATS tags from Crossref abstracts and keeps paragraph breaks', () => {
+    assert.equal(
+      stripScholarlyAbstract(
+        '<jats:p>First paragraph.</jats:p><jats:p>Second <jats:italic>paragraph</jats:italic> &amp; more.</jats:p>'
+      ),
+      'First paragraph.\n\nSecond paragraph & more.'
+    );
+  });
+
+  it('imports SSRN metadata from Crossref when the landing page returns a Cloudflare challenge', async () => {
+    const fetcher = scholarlyFetcher();
+    const result = await discoverPublications(SSRN_SUBMITTED_URL, fetcher);
+    assert.equal(result.kind, 'single');
+    assert.equal(result.candidates.length, 1);
+    const candidate = result.candidates[0];
+    assert.equal(
+      candidate.title,
+      'How to Give a Meaningful Interpretation to the Efficiency Defence in European Competition Law?'
+    );
+    assert.deepEqual(candidate.authors, ['Pál Szilágyi']);
+    assert.equal(candidate.doi, SSRN_DOI);
+    assert.equal(candidate.year, '2011');
+    assert.equal(candidate.sourceUrl, SSRN_SUBMITTED_URL);
+    assert.match(candidate.abstract, /efficiency defence/);
+    assert.match(candidate.abstract, /revised version/);
+    assert.doesNotMatch(candidate.abstract, /jats:/);
+    assert.match(candidate.abstract, /\n\n/);
+    assert.match(candidate.keywords, /efficiency defense/);
+    assert.match(candidate.sourceCitation, /Pál Szilágyi/);
+    assert.match(candidate.sourceCitation, /SSRN Electronic Journal/);
+    assert.match(candidate.sourceCitation, /2011/);
+    assert.match(candidate.sourceCitation, /https:\/\/doi.org\/10.2139\/ssrn.1920463/);
+    assert.equal(candidate.pdfUrl, '');
+    assert.equal(candidate.metadataOnly, true);
+    assert.equal(candidate.blockedSource, true);
+    const crossrefCall = fetcher.seen.find((item) => item.url.includes('api.crossref.org'));
+    assert.ok(crossrefCall);
+    assert.equal(crossrefCall.headers['user-agent'], 'repozitorium.hu/1.0 (mailto:repozitorium@jovogazdasag.eu)');
+    assert.equal(
+      fetcher.seen.some((item) => /papers\.ssrn\.com/i.test(item.url)),
+      false
+    );
+  });
+
+  it('imports the short SSRN abstract URL and the SSRN DOI URL', async () => {
+    for (const url of [
+      'https://ssrn.com/abstract=1920463',
+      'https://www.ssrn.com/abstract=1920463',
+      'https://doi.org/10.2139/ssrn.1920463',
+      'https://dx.doi.org/10.2139/ssrn.1920463',
+    ]) {
+      const result = await discoverPublications(url, scholarlyFetcher());
+      assert.equal(result.candidates[0].doi, SSRN_DOI);
+      assert.equal(result.candidates[0].sourceUrl, url);
+      assert.deepEqual(result.candidates[0].authors, ['Pál Szilágyi']);
+    }
+  });
+
+  it('falls back to Crossref when a publisher URL with a DOI returns HTTP 403', async () => {
+    const sourceUrl = 'https://publisher.example/blocked/10.1000/blocked.one';
+    const result = await discoverPublications(sourceUrl, scholarlyFetcher());
+    assert.equal(result.candidates[0].title, 'Blocked publisher paper');
+    assert.deepEqual(result.candidates[0].authors, ['Ada Author']);
+    assert.equal(result.candidates[0].doi, '10.1000/blocked.one');
+    assert.equal(result.candidates[0].sourceUrl, sourceUrl);
+    assert.equal(result.candidates[0].abstract, 'Recovered from Crossref.');
+    assert.equal(result.candidates[0].metadataOnly, true);
+  });
+});
+
+describe('SSRN metadata-only import form', () => {
+  let server;
+  let base;
+  const fetcher = scholarlyFetcher();
+
+  before(async () => {
+    process.env.PREVIEW_MODE = '1';
+    process.env.STORAGE_DRIVER = 'local';
+    process.env.DB_NAME = process.env.DB_NAME || 'repozitorium';
+    const config = loadConfig();
+    const created = await createApp({ config, safeFetch: fetcher });
+    await new Promise((resolve) => {
+      server = created.app.listen(0, '127.0.0.1', resolve);
+    });
+    base = `http://127.0.0.1:${server.address().port}`;
+  });
+
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await closePool();
+  });
+
+  async function request(jar, path, options = {}) {
+    const headers = { ...(options.headers || {}) };
+    if (jar) headers.cookie = jar.header();
+    const res = await fetch(`${base}${path}`, { ...options, headers, redirect: 'manual' });
+    if (jar) jar.store(res);
+    return res;
+  }
+
+  async function registerAuthor() {
+    const jar = cookieJar();
+    const email = `ssrn-${Date.now()}@example.invalid`;
+    await request(jar, '/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        display_name: 'SSRN Szerző',
+        email,
+        password: 'long-enough-password',
+        ack_privacy: '1',
+      }),
+    });
+    const mail = await query(`SELECT * FROM preview_emails WHERE to_email = :email ORDER BY id DESC`, { email });
+    const token = mail.find((row) => /token=/.test(row.body_text)).body_text.match(/token=([a-f0-9]+)/)[1];
+    await request(jar, `/verify?token=${token}`);
+    await request(jar, '/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ email, password: 'long-enough-password' }),
+    });
+    return { jar, email };
+  }
+
+  it('shows a Hungarian and English prompt to attach the PDF after a metadata-only SSRN import', async () => {
+    const author = await registerAuthor();
+    const importHtml = await (await request(author.jar, '/submit/import')).text();
+    const csrf = (importHtml.match(/name="_csrf" value="([a-f0-9]+)"/) || [])[1];
+    const started = await request(author.jar, '/submit/import', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: csrf, source_url: SSRN_SUBMITTED_URL }),
+    });
+    assert.equal(started.status, 302);
+    const chooseHu = await (await request(author.jar, started.headers.get('location'))).text();
+    assert.match(chooseHu, /How to Give a Meaningful Interpretation to the Efficiency Defence/);
+    assert.match(chooseHu, /Pál Szilágyi/);
+    assert.match(chooseHu, /10\.2139\/ssrn\.1920463/);
+    assert.match(chooseHu, /A bibliográfiai adatokat importáltuk a DOI-nyilvántartásból/);
+    assert.match(chooseHu, /PDF-fájlt kézzel töltse fel/);
+    const chooseEn = await (await request(author.jar, `${started.headers.get('location')}?lang=en`)).text();
+    assert.match(chooseEn, /bibliographic data was imported from the DOI registry/);
+    assert.match(chooseEn, /upload the PDF file manually/);
+    const chooseCsrf = (chooseHu.match(/name="_csrf" value="([a-f0-9]+)"/) || [])[1];
+    const saved = await request(author.jar, started.headers.get('location'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: chooseCsrf, selected: '0' }),
+    });
+    assert.equal(saved.status, 302);
+    const papers = await query(
+      `SELECT * FROM papers WHERE doi = :doi AND status = 'draft' ORDER BY id DESC`,
+      { doi: SSRN_DOI }
+    );
+    assert.ok(papers[0]);
+    assert.equal(papers[0].source_url, SSRN_SUBMITTED_URL);
+    assert.equal(papers[0].storage_key, '');
+    assert.match(papers[0].source_citation, /SSRN Electronic Journal/);
+    const draftHu = await (await request(author.jar, `/account/papers/${papers[0].id}?lang=hu`)).text();
+    assert.match(draftHu, /A bibliográfiai adatokat importáltuk a DOI-nyilvántartásból/);
+    assert.match(draftHu, /name="paper"/);
+    const draftEn = await (await request(author.jar, `/account/papers/${papers[0].id}?lang=en`)).text();
+    assert.match(draftEn, /upload the PDF file manually/);
+  });
+});
+
 
 const PLWP_LANDING_HTML = `<!DOCTYPE html>
 <html lang="hu-hu">

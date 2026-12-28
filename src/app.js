@@ -1030,10 +1030,16 @@ async function createApp(options = {}) {
       const candidates = Array.isArray(session.candidates_json)
         ? session.candidates_json
         : JSON.parse(session.candidates_json || '[]');
+      const metadataOnly = candidates.some(
+        (candidate) => candidate.metadataOnly || candidate.blockedSource || !candidate.pdfUrl
+      );
       const items = candidates
         .map((candidate, index) => {
           const authors = (candidate.authors || []).join(', ');
-          const pdfNote = candidate.pdfUrl ? t(req.locale, 'importPdfReady') : t(req.locale, 'importPdfMissing');
+          const pdfNote =
+            candidate.pdfUrl && !candidate.blockedSource
+              ? t(req.locale, 'importPdfReady')
+              : t(req.locale, 'importPdfMissing');
           const sourceUrl = safeHttpUrl(candidate.sourceUrl || candidate.landingUrl);
           const sourceLink = sourceUrl
             ? `<p class="meta">${escapeHtml(t(req.locale, 'sourceLink'))}: ${anchor(sourceUrl, sourceUrl, { appUrl: config.appUrl })}</p>`
@@ -1053,6 +1059,7 @@ async function createApp(options = {}) {
       const body = `
         <h1>${escapeHtml(t(req.locale, 'importChoose'))}</h1>
         ${analysisVisibilityNotice(req.locale, 'submit')}
+        ${metadataOnly ? `<aside class="notice" role="note"><p>${escapeHtml(t(req.locale, 'importMetadataOnly'))}</p></aside>` : ''}
         <p class="meta">${escapeHtml(session.source_url)}</p>
         <form class="stack" method="post" action="/submit/import/${escapeHtml(session.public_id)}">
           <input type="hidden" name="_csrf" value="${escapeHtml(req.session.csrf_token)}">
@@ -1085,6 +1092,7 @@ async function createApp(options = {}) {
         setFlash(res, t(req.locale, 'importNoneSelected'));
         return res.redirect(`/submit/import/${session.public_id}`);
       }
+      let savedWithoutPdf = false;
       for (const index of selected) {
         const materialized = await materializeCandidate(fetcher, candidates[index]);
         const candidate = materialized.candidate;
@@ -1095,6 +1103,8 @@ async function createApp(options = {}) {
           storageKey = await storage.put('new_submissions', materialized.pdf.filename, materialized.pdf.buffer);
           filename = materialized.pdf.filename;
           sha = crypto.createHash('sha256').update(materialized.pdf.buffer).digest('hex');
+        } else {
+          savedWithoutPdf = true;
         }
         await query(
           `INSERT INTO papers
@@ -1121,7 +1131,10 @@ async function createApp(options = {}) {
           }
         );
       }
-      setFlash(res, t(req.locale, 'importDraftsSaved'));
+      setFlash(
+        res,
+        savedWithoutPdf ? `${t(req.locale, 'importDraftsSaved')} ${t(req.locale, 'importMetadataOnly')}` : t(req.locale, 'importDraftsSaved')
+      );
       res.redirect('/account');
     } catch (err) {
       next(err);
@@ -1293,7 +1306,7 @@ async function createApp(options = {}) {
               </fieldset>
               <fieldset>
                 <legend>${escapeHtml(t(req.locale, 'sectionFile'))}</legend>
-                <p class="hint">${escapeHtml(paper.storage_key ? t(req.locale, 'draftPdfKeep') : t(req.locale, 'importPdfMissing'))}</p>
+                <p class="hint">${escapeHtml(paper.storage_key ? t(req.locale, 'draftPdfKeep') : t(req.locale, 'importMetadataOnly'))}</p>
                 <div class="field"><label for="paper">${escapeHtml(t(req.locale, 'paperFile'))}</label><input id="paper" type="file" name="paper" accept="application/pdf"></div>
               </fieldset>
               <button class="primary" type="submit">${escapeHtml(t(req.locale, 'draftSave'))}</button>

@@ -190,6 +190,7 @@
   "importDraftsSaved": "The selected papers were saved as drafts. Review them, attach a PDF if it is missing, and then submit.",
   "importPdfMissing": "A public PDF could not be downloaded. Upload the PDF after saving.",
   "importPdfReady": "The public PDF was downloaded.",
+  "importMetadataOnly": "The bibliographic data was imported from the DOI registry (Crossref). The source site blocks automated downloads, so please upload the PDF file manually.",
   "draftEditTitle": "Review draft",
   "draftSave": "Save draft",
   "draftSaved": "The draft was saved.",
