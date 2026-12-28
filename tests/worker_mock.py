@@ -82,15 +82,35 @@ class WorkerMockTests(unittest.TestCase):
             self.assertNotIn("--always-approve", args)
             self.assertNotIn("--dangerously-skip-permissions", args)
             self.assertNotIn("GEMINI_API_KEY", kwargs.get("cwd", ""))
-            if args[1:3] == ["usage", "--json"] or args[1:] == ["login", "--status"]:
-                return 0, '{"remaining":"40%"}', ""
-            if args[1:3] == ["sessions", "delete"] or args[1:3] == ["conversations", "clean"]:
+            if args[1:] == ["usage", "--json"] and args[0] == worker.GROK_BIN:
+                return 1, "", "Error: `grok usage` can't show your plan's usage here yet. Run /usage inside grok instead."
+            if args[1:] == ["login", "--status"]:
+                return 0, "signed in", ""
+            if args[1:] == ["usage", "--json"] and args[0] == worker.AGY_BIN:
+                return 0, json.dumps({
+                    "groups": [
+                        {"name": "Gemini Models", "buckets": [
+                            {"name": "Weekly Limit Remaining", "remaining_fraction": 0.81},
+                            {"name": "Five Hour Limit Remaining", "remaining_fraction": 0.99},
+                        ]},
+                        {"name": "Claude and GPT models", "buckets": [
+                            {"name": "Weekly Limit Remaining", "remaining_fraction": 0},
+                        ]},
+                    ]
+                }), ""
+            if args[1:3] == ["sessions", "delete"]:
+                return 0, "", ""
+            if args[1:4] == ["conversations", "clean", "--yes"]:
                 return 0, "", ""
             if args[0] == worker.GROK_BIN:
                 self.assertIn("--prompt-file", args)
+                self.assertIn("--model", args)
+                self.assertIn("grok-4.7", args)
+                self.assertNotIn("grok-4.7-build", args)
                 self.assertIn("--sandbox", args)
                 self.assertIn("strict", args)
                 self.assertIn("dontAsk", args)
+                self.assertNotIn("GetMcpTools", args[args.index("--disallowed-tools") + 1])
                 return 0, json.dumps({"text": model_json, "sessionId": "sess-1", "usage": {}}), ""
             if "--print" in args:
                 return 0, json.dumps({
@@ -102,12 +122,12 @@ class WorkerMockTests(unittest.TestCase):
             raise AssertionError(args)
 
         with mock.patch.object(worker, "run_cli", side_effect=fake_cli):
-            grok = worker.call_model("grok:grok-4.7-build", "prompt")
+            grok = worker.call_model("grok:grok-4.7", "prompt")
             helium = worker.call_model("antigravity:gemini-helium-high", "prompt")
         self.assertEqual(grok["scores"]["citation_accuracy"], 8)
         self.assertEqual(helium["scores"]["methodology"], 9)
         self.assertTrue(any(call[1:3] == ["sessions", "delete"] for call in calls))
-        self.assertTrue(any(call[1:3] == ["conversations", "clean"] for call in calls))
+        self.assertTrue(any(call[1:4] == ["conversations", "clean", "--yes"] for call in calls))
         with self.assertRaises(worker.PendingRetry):
             worker.call_model("gemini:gemini-3.5-flash-lite", "prompt")
         with self.assertRaises(worker.PendingRetry):
@@ -115,13 +135,20 @@ class WorkerMockTests(unittest.TestCase):
 
     def test_quota_exhaustion_leaves_the_call_pending(self):
         def fake_cli(args, **kwargs):
-            if args[1:3] == ["usage", "--json"]:
-                return 0, '{"remaining":"0%"}', ""
+            if args[1:] == ["login", "--status"]:
+                return 0, "signed in", ""
+            if args[1:] == ["usage", "--json"]:
+                return 0, json.dumps({
+                    "groups": [
+                        {"name": "Gemini Models", "remaining_fraction": 0},
+                        {"name": "Claude and GPT models", "remaining_fraction": 0.5},
+                    ]
+                }), ""
             raise AssertionError("model CLI should not run after quota exhaustion")
 
         with mock.patch.object(worker, "run_cli", side_effect=fake_cli):
             with self.assertRaises(worker.PendingRetry):
-                worker.call_model("grok:grok-4.7-build", "prompt")
+                worker.call_model("antigravity:gemini-helium-high", "prompt")
 
     def test_incomplete_model_json_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -138,9 +165,11 @@ class WorkerMockTests(unittest.TestCase):
         seen = {}
 
         def fake_cli(args, **kwargs):
-            if args[1:] == ["login", "--status"] or args[1:3] == ["usage", "--json"]:
-                return 0, '{"remaining":"50%"}', ""
-            if args[1:3] == ["conversations", "clean"]:
+            if args[1:] == ["login", "--status"]:
+                return 0, "signed in", ""
+            if args[1:] == ["usage", "--json"]:
+                return 0, json.dumps({"groups": [{"name": "Gemini Models", "remaining_fraction": 0.5}]}), ""
+            if args[1:4] == ["conversations", "clean", "--yes"]:
                 return 0, "", ""
             seen["args"] = args
             seen["stdin"] = kwargs.get("stdin_text")
@@ -218,7 +247,7 @@ class WorkerMockTests(unittest.TestCase):
         self.assertEqual(report["status_after"], "completed")
         self.assertEqual(
             [item["model"] for item in report["models"]],
-            ["grok:grok-4.7-build", "antigravity:gemini-helium-high", "antigravity:gemini-4-neon-high"],
+            ["grok:grok-4.7", "antigravity:gemini-helium-high", "antigravity:gemini-4-neon-high"],
         )
 
     def test_scanned_pdf_without_text_is_not_screened(self):
@@ -256,6 +285,53 @@ class WorkerMockTests(unittest.TestCase):
 
         self.assertEqual(outcome["later_plagiarism"]["method"].startswith("OpenAlex title search"), True)
         self.assertEqual(submitted["payload"]["recheck_id"], 3)
+
+    def test_missing_pdftotext_fails_clearly(self):
+        with mock.patch.object(worker.shutil, "which", return_value=None):
+            with self.assertRaises(RuntimeError) as raised:
+                worker.pdf_to_text(b"%PDF-fake")
+        self.assertIn("pdftotext is not installed", str(raised.exception))
+
+    def test_cleanup_removes_only_this_call_leftovers(self):
+        home = tempfile.mkdtemp(prefix="repozitorium-home-")
+        previous_home = os.environ.get("HOME")
+        os.environ["HOME"] = home
+        try:
+            cwd = tempfile.mkdtemp(prefix="repozitorium-grok-")
+            group = os.path.join(home, ".grok", "sessions", "owned")
+            other = os.path.join(home, ".grok", "sessions", "personal")
+            os.makedirs(group)
+            os.makedirs(other)
+            with open(os.path.join(group, ".cwd"), "w", encoding="utf-8") as handle:
+                handle.write(cwd)
+            with open(os.path.join(group, "prompt_history.jsonl"), "w", encoding="utf-8") as handle:
+                handle.write("paper prompt")
+            with open(os.path.join(other, "prompt_history.jsonl"), "w", encoding="utf-8") as handle:
+                handle.write("personal")
+            before = set()
+            worker.cleanup_grok_call("", cwd, before)
+            self.assertFalse(os.path.exists(os.path.join(group, "prompt_history.jsonl")))
+            self.assertTrue(os.path.exists(os.path.join(other, "prompt_history.jsonl")))
+
+            brain = os.path.join(home, ".gemini", "antigravity-cli", "brain", "conv-owned")
+            other_brain = os.path.join(home, ".gemini", "antigravity-cli", "brain", "conv-personal")
+            os.makedirs(brain)
+            os.makedirs(other_brain)
+            cache = os.path.join(home, ".gemini", "antigravity-cli", "cache")
+            os.makedirs(cache)
+            with open(os.path.join(cache, "last_conversations.json"), "w", encoding="utf-8") as handle:
+                json.dump(["conv-owned", "conv-personal"], handle)
+            with mock.patch.object(worker, "run_cli", return_value=(0, "", "")):
+                worker.cleanup_antigravity_call("conv-owned")
+            self.assertFalse(os.path.exists(brain))
+            self.assertTrue(os.path.exists(other_brain))
+            with open(os.path.join(cache, "last_conversations.json"), encoding="utf-8") as handle:
+                self.assertEqual(json.load(handle), ["conv-personal"])
+        finally:
+            if previous_home is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = previous_home
 
     def test_log_redacts_secrets(self):
         os.environ["SCREENING_API_TOKEN"] = "screening-secret-value"

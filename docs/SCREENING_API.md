@@ -65,7 +65,7 @@ Rules enforced by the app:
 
 `model_channel` may be `direct`, `application`, or `local-computer`. The included worker submits `local-computer`.
 
-The worker's models are Grok 4.7 `grok-4.7-build`, Gemini Helium High `gemini-helium-high`, and, when a third model is required, Gemini Neon High `gemini-4-neon-high`.
+The worker's models are Grok 4.7 `grok-4.7`, Gemini Helium High `gemini-helium-high`, and, when a third model is required, Gemini Neon High `gemini-4-neon-high`.
 
 ## Rechecks
 

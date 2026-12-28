@@ -28,6 +28,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -54,7 +55,7 @@ AGY_BIN = os.environ.get("AGY_BIN", "/Applications/Gemini.app/Contents/Helpers/a
 ARG_SAFE_BYTES = int(os.environ.get("SCREENING_ARG_SAFE_BYTES", "100000"))
 
 PRIMARY_MODELS = [
-    os.environ.get("SCREENING_MODEL_1", "grok:grok-4.7-build"),
+    os.environ.get("SCREENING_MODEL_1", "grok:grok-4.7"),
     os.environ.get("SCREENING_MODEL_2", "antigravity:gemini-helium-high"),
 ]
 THIRD_MODELS = [
@@ -74,7 +75,7 @@ SECRET_ENV = (
 )
 GROK_DISALLOWED_TOOLS = (
     "run_terminal_cmd,read_file,grep,list_dir,write,search_replace,web_search,web_fetch,"
-    "Agent,task,todo_write,lsp,image_gen,CallMcpTool,GetMcpTools,FetchMcpResource,ListMcpResources"
+    "Agent,task,todo_write,lsp,image_gen,CallMcpTool,FetchMcpResource,ListMcpResources"
 )
 CHILD_ENV_KEYS = ("HOME", "PATH", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "GROK_HOME")
 
@@ -172,6 +173,8 @@ class Site:
 # ---------------------------------------------------------------- PDF text
 
 def pdf_to_text(data: bytes) -> str:
+    if not shutil.which("pdftotext"):
+        raise RuntimeError("pdftotext is not installed. On the Mac mini, install Poppler with: brew install poppler")
     with tempfile.TemporaryDirectory() as tmp:
         src = os.path.join(tmp, "in.pdf")
         with open(src, "wb") as f:
@@ -760,20 +763,73 @@ def quota_exhausted(text: str) -> bool:
         "quota exhausted",
         "quota exceeded",
         "limit reached",
-        "no remaining",
-        "remaining\": 0",
-        "remaining\":0",
-        "remaining_fraction\": 0",
-        "remaining_fraction\":0",
+        "usage limit",
+        "out of credits",
     )
-    if any(marker in lowered for marker in markers):
-        return True
-    return re.search(r"(?<![0-9])0(?:\.0+)?%", lowered) is not None
+    return any(marker in lowered for marker in markers)
+
+
+def grok_usage_unavailable(text: str) -> bool:
+    lowered = (text or "").lower()
+    return "can't show your plan's usage" in lowered or "cannot show your plan's usage" in lowered
+
+
+def remaining_is_zero(value) -> bool:
+    if value is None or value == "":
+        return False
+    if isinstance(value, str):
+        text = value.strip().rstrip("%")
+        try:
+            value = float(text)
+        except ValueError:
+            return False
+        if "%" in str(value) or float(value) > 1:
+            return float(value) <= 0
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return False
+    if number > 1:
+        return False
+    return number <= 0
+
+
+def walk_quota(node, group_name=""):
+    found = []
+    if isinstance(node, dict):
+        name = str(node.get("name") or node.get("group") or node.get("title") or group_name)
+        if "remaining_fraction" in node or "remaining" in node or "remainingPercent" in node:
+            found.append((name, node))
+        for value in node.values():
+            found.extend(walk_quota(value, name))
+    elif isinstance(node, list):
+        for item in node:
+            found.extend(walk_quota(item, group_name))
+    return found
+
+
+def gemini_quota_exhausted(payload) -> bool:
+    entries = walk_quota(payload)
+    gemini = []
+    for name, node in entries:
+        label = name.lower()
+        if "gemini" in label and "claude" not in label and "gpt" not in label:
+            gemini.append(node)
+    if not gemini:
+        return False
+    for node in gemini:
+        remaining = node.get("remaining_fraction", node.get("remaining", node.get("remainingPercent")))
+        if remaining_is_zero(remaining):
+            return True
+    return False
 
 
 def check_grok_quota() -> None:
     code, stdout, stderr = run_cli([GROK_BIN, "usage", "--json"], cwd=tempfile.gettempdir(), timeout=60)
     combined = stdout + "\n" + stderr
+    if grok_usage_unavailable(combined):
+        log("Grok plan usage is not available from grok usage; continuing with the subscription CLI")
+        return
     if code != 0:
         raise PendingRetry("Grok quota check failed")
     if quota_exhausted(combined):
@@ -788,8 +844,14 @@ def check_antigravity_ready() -> None:
     combined = stdout + "\n" + stderr
     if code != 0:
         raise PendingRetry("Antigravity quota check failed")
-    if quota_exhausted(combined):
-        raise PendingRetry("Antigravity subscription quota is exhausted")
+    try:
+        payload = json.loads(stdout) if stdout.strip().startswith("{") or stdout.strip().startswith("[") else None
+    except Exception:
+        payload = None
+    if payload is not None and gemini_quota_exhausted(payload):
+        raise PendingRetry("Antigravity Gemini subscription quota is exhausted")
+    if payload is None and quota_exhausted(combined) and "gemini" in combined.lower():
+        raise PendingRetry("Antigravity Gemini subscription quota is exhausted")
 
 
 def cli_text(payload: dict) -> str:
@@ -838,16 +900,124 @@ def validate_screening_json(parsed: dict) -> dict:
     return scores
 
 
-def delete_grok_session(session_id: str) -> None:
-    if not session_id:
-        return
-    run_cli([GROK_BIN, "sessions", "delete", session_id], cwd=tempfile.gettempdir(), timeout=60)
+def grok_home() -> str:
+    return os.environ.get("GROK_HOME") or os.path.join(os.path.expanduser("~"), ".grok")
 
 
-def delete_agy_conversation(conversation_id: str) -> None:
-    if not conversation_id:
+def antigravity_home() -> str:
+    return os.path.join(os.path.expanduser("~"), ".gemini", "antigravity-cli")
+
+
+def snapshot_paths(root: str) -> set:
+    found = set()
+    if not os.path.isdir(root):
+        return found
+    for dirpath, dirnames, filenames in os.walk(root):
+        found.add(dirpath)
+        for name in filenames:
+            found.add(os.path.join(dirpath, name))
+    return found
+
+
+def path_belongs_to_cwd(path: str, cwd: str) -> bool:
+    real_cwd = os.path.realpath(cwd)
+    current = path
+    while current and current != os.path.dirname(current):
+        marker = os.path.join(current, ".cwd")
+        if os.path.isfile(marker):
+            try:
+                with open(marker, encoding="utf-8") as handle:
+                    if os.path.realpath(handle.read().strip()) == real_cwd:
+                        return True
+            except Exception:
+                return False
+        summary = os.path.join(current, "summary.json")
+        if os.path.isfile(summary):
+            try:
+                with open(summary, encoding="utf-8") as handle:
+                    data = json.load(handle)
+                recorded = data.get("cwd") or data.get("workingDirectory") or ""
+                if recorded and os.path.realpath(recorded) == real_cwd:
+                    return True
+            except Exception:
+                pass
+        current = os.path.dirname(current)
+    encoded = urllib.parse.quote(os.path.realpath(cwd), safe="")
+    return encoded in path
+
+
+def remove_owned_path(path: str) -> None:
+    if os.path.islink(path):
         return
-    run_cli([AGY_BIN, "conversations", "clean", conversation_id, "--yes"], cwd=tempfile.gettempdir(), timeout=60)
+    if os.path.isdir(path):
+        shutil.rmtree(path)
+    elif os.path.isfile(path):
+        os.remove(path)
+
+
+def cleanup_grok_call(session_id: str, cwd: str, before: set) -> None:
+    failures = []
+    if session_id:
+        code, _, _ = run_cli([GROK_BIN, "sessions", "delete", session_id], cwd=tempfile.gettempdir(), timeout=60)
+        if code != 0:
+            failures.append("grok session delete failed")
+    root = os.path.join(grok_home(), "sessions")
+    after = snapshot_paths(root)
+    for path in sorted(after - before, reverse=True):
+        if not path_belongs_to_cwd(path, cwd):
+            continue
+        try:
+            if os.path.exists(path):
+                remove_owned_path(path)
+        except Exception:
+            failures.append("grok leftover removal failed")
+    if failures:
+        log("cleanup: " + "; ".join(failures))
+
+
+def remove_conversation_cache_entry(conversation_id: str) -> None:
+    cache_path = os.path.join(antigravity_home(), "cache", "last_conversations.json")
+    if not conversation_id or not os.path.isfile(cache_path) or os.path.islink(cache_path):
+        return
+    with open(cache_path, encoding="utf-8") as handle:
+        data = json.load(handle)
+    changed = False
+    if isinstance(data, list):
+        kept = [item for item in data if conversation_id not in json.dumps(item)]
+        changed = len(kept) != len(data)
+        data = kept
+    elif isinstance(data, dict):
+        for key, value in list(data.items()):
+            if key == conversation_id or (isinstance(value, str) and value == conversation_id):
+                del data[key]
+                changed = True
+            elif isinstance(value, dict) and conversation_id in json.dumps(value):
+                del data[key]
+                changed = True
+    if changed:
+        with open(cache_path, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+
+
+def cleanup_antigravity_call(conversation_id: str) -> None:
+    failures = []
+    if conversation_id:
+        code, _, _ = run_cli(
+            [AGY_BIN, "conversations", "clean", "--yes", conversation_id],
+            cwd=tempfile.gettempdir(),
+            timeout=60,
+        )
+        if code != 0:
+            failures.append("antigravity conversation clean failed")
+        brain = os.path.join(antigravity_home(), "brain", conversation_id)
+        try:
+            if os.path.isdir(brain) and not os.path.islink(brain):
+                shutil.rmtree(brain)
+            remove_conversation_cache_entry(conversation_id)
+        except Exception:
+            failures.append("antigravity leftover removal failed")
+    if failures:
+        log("cleanup: " + "; ".join(failures))
 
 
 def call_grok(model: str, prompt: str):
@@ -873,6 +1043,7 @@ def call_grok(model: str, prompt: str):
             "--max-turns", "3",
             "--disallowed-tools", GROK_DISALLOWED_TOOLS,
         ]
+        before = snapshot_paths(os.path.join(grok_home(), "sessions"))
         code, stdout, stderr = run_cli(args, cwd=tmp)
         session_id = ""
         try:
@@ -881,13 +1052,15 @@ def call_grok(model: str, prompt: str):
         except Exception:
             envelope = {}
         try:
-            if code != 0 or quota_exhausted(stdout + "\n" + stderr):
+            if quota_exhausted(stderr) or (code != 0 and quota_exhausted(stdout + "\n" + stderr)):
+                raise PendingRetry(f"grok {model} quota exhausted")
+            if code != 0:
                 raise PendingRetry(f"grok {model} failed")
             parsed = parse_cli_json(stdout)
             usage = envelope.get("usage") or envelope.get("modelUsage") or {}
             return parsed, usage
         finally:
-            delete_grok_session(session_id)
+            cleanup_grok_call(session_id, tmp, before)
 
 
 def call_antigravity(model: str, prompt: str):
@@ -943,12 +1116,14 @@ def call_antigravity(model: str, prompt: str):
                 conversation_id = str(envelope.get("conversation_id") or "")
                 usage = envelope.get("usage") or {}
                 response_text = envelope.get("response") or stdout
-            if code != 0 or quota_exhausted(stdout + "\n" + stderr):
+            if quota_exhausted(stderr) or (code != 0 and quota_exhausted(stdout + "\n" + stderr)):
+                raise PendingRetry(f"antigravity {model} quota exhausted")
+            if code != 0:
                 raise PendingRetry(f"antigravity {model} failed")
             parsed = parse_cli_json(response_text if isinstance(response_text, str) else stdout)
             return parsed, usage
         finally:
-            delete_agy_conversation(conversation_id)
+            cleanup_antigravity_call(conversation_id)
 
 
 def call_model(spec: str, prompt: str) -> dict:

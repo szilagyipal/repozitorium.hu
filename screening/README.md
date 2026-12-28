@@ -16,7 +16,7 @@ Do not commit screening tokens, downloaded papers, source copies, or CLI login f
 ## Requirements
 
 - Python 3
-- `pdftotext` from Poppler
+- `pdftotext` from Poppler. It is not installed by default on the Mac mini. Install it with `brew install poppler`. If it is missing, the worker stops with a clear error.
 - Official Grok Build CLI at `~/.grok/bin/grok`, already signed in
 - Official Antigravity CLI at `/Applications/Gemini.app/Contents/Helpers/agy`, already signed in
 - Website base URL and `SCREENING_API_TOKEN`
@@ -25,11 +25,11 @@ The worker uses the CLIs' existing sign-in. It does not read, extract, or reuse 
 
 ## Models
 
-- First screener: Grok 4.7, model `grok-4.7-build`
+- First screener: Grok 4.7, CLI model id `grok-4.7`. `grok --model grok-4.7-build` is rejected as an unknown model. `grok-4.7-build` appears only inside `modelUsage`.
 - Second screener: Gemini Helium High, model `gemini-helium-high`
 - Third model for disagreements: Gemini Neon High, model `gemini-4-neon-high`
 
-The worker checks `grok usage --json`, `agy login --status`, and `agy usage --json` before a model call. It uses only included subscription quotas. It does not call the paid Gemini API or the NVIDIA API. If a quota is exhausted or a CLI fails, the paper stays pending for a later retry.
+The worker checks `agy login --status` and `agy usage --json` before an Antigravity call, and it looks only at the Gemini quota group. An unused Claude or GPT group with no remaining quota does not block Gemini. `grok usage --json` currently exits with an error saying plan usage is not available there. The worker treats that message as an unavailable check, not as exhaustion, and continues with the subscription CLI. If a model call itself reports that the relevant quota is exhausted, the paper stays pending. The worker does not call the paid Gemini API or the NVIDIA API.
 
 ## Configuration
 
@@ -40,7 +40,7 @@ The worker checks `grok usage --json`, `agy login --status`, and `agy usage --js
 | `OPENALEX_API_KEY`, `CORE_API_KEY` | Optional scholarly metadata and open-access full text. |
 | `GROK_BIN` | Default `~/.grok/bin/grok`. |
 | `AGY_BIN` | Default `/Applications/Gemini.app/Contents/Helpers/agy`. |
-| `SCREENING_MODEL_1` | Default `grok:grok-4.7-build`. |
+| `SCREENING_MODEL_1` | Default `grok:grok-4.7`. |
 | `SCREENING_MODEL_2` | Default `antigravity:gemini-helium-high`. |
 | `SCREENING_MODEL_3` | Default `antigravity:gemini-4-neon-high`. |
 | `SCREENING_WORK_DIR` | Runtime records. Default: `screening/runs`. |
@@ -68,11 +68,13 @@ Run only one worker at a time. A second process exits if another run holds the l
 
 Submitted papers are untrusted input. Each model call runs in an isolated temporary directory.
 
-Grok is called with `--prompt-file`, `--system-prompt-file`, `--output-format json`, `--sandbox strict`, `--permission-mode dontAsk`, `--disable-web-search`, `--no-memory`, `--no-subagents`, `--max-turns 3`, and the tested disallowed-tools list.
+Grok is called with `--model grok-4.7`, `--prompt-file`, `--system-prompt-file`, `--output-format json`, `--sandbox strict`, `--permission-mode dontAsk`, `--disable-web-search`, `--no-memory`, `--no-subagents`, `--max-turns 3`, and the disallowed-tools list. `GetMcpTools` is omitted because Grok 1.0.116 reports that it names no tool. The other tool restrictions stay in place.
 
 Antigravity is called with `--model`, `--mode plan`, `--sandbox`, `--disable-slash-commands`, `--output-format json`, and `--print-timeout 10m`. A warning said `--mode plan` has no effect while slash command expansion is disabled, though logs showed plan mode applied. Short prompts use the tested `--print` form. Longer prompts are sent on standard input so they stay within operating-system argument limits.
 
-The worker never passes `--always-approve` or `--dangerously-skip-permissions`. It validates that the model returned complete JSON with the three scores from 1 to 10. Temporary directories are deleted afterwards. The Grok session and Antigravity conversation created by that call are deleted through the official CLI commands.
+The worker never passes `--always-approve` or `--dangerously-skip-permissions`. It validates that the model returned complete JSON with the three scores from 1 to 10. Temporary directories are deleted afterwards. After every call, successful or failed, the worker deletes the Grok session and Antigravity conversation created by that call. Antigravity cleanup uses `agy conversations clean --yes <id>`. The worker also removes the Grok `prompt_history.jsonl` and session folder that belong to that call's temporary directory, the Antigravity `brain/<id>` transcript folder, and that conversation's entry in `last_conversations.json`. Cleanup failures are logged without paper text.
+
+These CLIs share storage with personal use. The worker does not rewrite `~/.grok/session_search.sqlite` or `conversation_summaries.db`, because changing those shared databases could damage unrelated conversations. After deletion, leftover bytes of the removed row can remain inside those database files. CLI logs may still contain conversation ids, but not the paper text. Credentials are not read or deleted.
 
 ## Mac mini schedule
 
@@ -96,5 +98,7 @@ Only metadata about cited works is stored in results. Source full texts are not 
 - There is no OCR. A scanned PDF with no extractable text is not screened.
 - Later-plagiarism checks only look for later OpenAlex works with a near-identical title. They do not compare full texts.
 - Only one worker should run at a time.
+- `pdftotext` must be installed on the Mac mini.
+- Shared Grok and Antigravity databases can retain leftover bytes of a deleted screening conversation. The worker does not compact those databases.
 
 See [METHODS.md](../METHODS.md) and [docs/SCREENING_API.md](../docs/SCREENING_API.md).

@@ -26,7 +26,7 @@ The repository includes a screening worker in `screening/worker.py`. It uses the
 
 The worker runs on Pal's Mac mini and asks two distinct models. If they disagree substantially, it asks a third model. The approved models are:
 
-- First screener: Grok 4.7, `grok-4.7-build`, through the official Grok Build CLI
+- First screener: Grok 4.7, CLI model id `grok-4.7`, through the official Grok Build CLI. The id `grok-4.7-build` is not accepted by `grok --model`.
 - Second screener: Gemini Helium High, `gemini-helium-high`, through the official Antigravity CLI and Pal's Google AI Ultra subscription
 - Third model: Gemini Neon High, `gemini-4-neon-high`, also through Antigravity
 
