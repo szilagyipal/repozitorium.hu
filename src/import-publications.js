@@ -154,7 +154,268 @@ function looksLikeArticlePage(html) {
   );
 }
 
+function safeHttpUrl(value, base) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  try {
+    const parsed = base ? new URL(raw, base) : new URL(raw);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    if (!parsed.hostname) return '';
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
+function optionalHttpUrl(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return { ok: true, url: '' };
+  if (raw.length > 2048) return { ok: false, url: '' };
+  const url = safeHttpUrl(raw);
+  return url ? { ok: true, url } : { ok: false, url: '' };
+}
+
+function clipCitation(value) {
+  const text = String(value || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return '';
+  return text.length > 8000 ? text.slice(0, 8000) : text;
+}
+
+function canonicalPageUrl(html, pageUrl) {
+  const source = String(html || '');
+  const linkTags = source.match(/<link\b[^>]*>/gi) || [];
+  for (const tag of linkTags) {
+    const rel = (tag.match(/\brel\s*=\s*["']([^"']+)["']/i) || [])[1] || '';
+    if (!/\bcanonical\b/i.test(rel)) continue;
+    const href = (tag.match(/\bhref\s*=\s*["']([^"']+)["']/i) || [])[1];
+    const resolved = safeHttpUrl(href, pageUrl);
+    if (resolved) return resolved;
+  }
+  return safeHttpUrl(firstMeta(html, ['og:url']), pageUrl) || safeHttpUrl(pageUrl);
+}
+
+function publicationSourceUrl(candidate, html, pageUrl, submittedUrl) {
+  const landing = safeHttpUrl(candidate && candidate.landingUrl);
+  const current = safeHttpUrl(candidate && candidate.sourceUrl);
+  const page = safeHttpUrl(pageUrl);
+  const submitted = safeHttpUrl(submittedUrl);
+  const canonical = html ? canonicalPageUrl(html, page || landing || current) : '';
+  if (landing && current && landing !== current) return landing;
+  return canonical || landing || page || current || submitted || '';
+}
+
+const CITATION_LABEL_RE =
+  /^(?:suggested citation|how to cite(?: this(?: article| paper| work| page)?)?|cite this(?: article| paper| work)?|citation|hivatkozás|javasolt hivatkozás|idézés|idézze(?: így)?)\s*:?\s*$/i;
+
+function looksLikeCitationText(value) {
+  const text = clipCitation(stripTags(value));
+  if (text.length < 20 || text.length > 2000) return false;
+  if (/^https?:\/\/\S+$/i.test(text)) return false;
+  if (/^download citation\b/i.test(text)) return false;
+  if (CITATION_LABEL_RE.test(text)) return false;
+  return /[\p{L}]/u.test(text);
+}
+
+function extractJsonLdNodes(html) {
+  const nodes = [];
+  const re = /<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let match;
+  while ((match = re.exec(String(html || '')))) {
+    try {
+      const parsed = JSON.parse(match[1]);
+      const stack = Array.isArray(parsed) ? [...parsed] : [parsed];
+      while (stack.length) {
+        const node = stack.pop();
+        if (!node || typeof node !== 'object') continue;
+        if (Array.isArray(node)) {
+          stack.push(...node);
+          continue;
+        }
+        nodes.push(node);
+        if (Array.isArray(node['@graph'])) stack.push(...node['@graph']);
+      }
+    } catch {
+      // Ignore invalid JSON-LD from remote pages.
+    }
+  }
+  return nodes;
+}
+
+function jsonLdTypes(node) {
+  const raw = node && node['@type'];
+  return (Array.isArray(raw) ? raw : [raw]).map((item) => String(item || '').toLowerCase()).filter(Boolean);
+}
+
+function jsonLdText(value) {
+  if (!value) return '';
+  if (typeof value === 'string') return decodeEntities(value);
+  if (Array.isArray(value)) return jsonLdText(value[0]);
+  if (typeof value === 'object') return jsonLdText(value.name || value.headline || value['@id'] || '');
+  return '';
+}
+
+function extractExplicitCitation(html) {
+  const source = String(html || '');
+  const metaCitation = firstMeta(source, [
+    'citation_reference',
+    'dc.identifier.citation',
+    'DC.identifier.citation',
+    'dcterms.bibliographicCitation',
+    'DC.bibliographicCitation',
+    'eprints.citation',
+    'bepress_citation_reference',
+  ]);
+  if (looksLikeCitationText(metaCitation)) return clipCitation(metaCitation);
+
+  for (const node of extractJsonLdNodes(source)) {
+    if (typeof node.citation === 'string' && looksLikeCitationText(node.citation)) {
+      return clipCitation(node.citation);
+    }
+  }
+
+  const cite = source.match(/<cite\b[^>]*>([\s\S]*?)<\/cite>/i);
+  if (cite && looksLikeCitationText(cite[1])) return clipCitation(stripTags(cite[1]));
+
+  const marked = source.match(
+    /<([a-z0-9]+)\b[^>]*(?:id|class)\s*=\s*["'][^"']*\bcitation\b[^"']*["'][^>]*>([\s\S]*?)<\/\1>/i
+  );
+  if (marked && looksLikeCitationText(marked[2])) return clipCitation(stripTags(marked[2]));
+
+  const labeledBlock = source.match(
+    /<(h[1-6]|p|dt|strong|b|legend)\b[^>]*>\s*(?:<[^>]+>\s*)*(Suggested citation|How to cite(?: this(?: article| paper| work| page)?)?|Cite this(?: article| paper| work)?|Citation|Hivatkozás|Javasolt hivatkozás|Idézés|Idézze(?: így)?)\s*:?\s*(?:<\/[^>]+>\s*)*<\/\1>\s*(?:<(p|div|blockquote|dd|cite|li)\b[^>]*>([\s\S]*?)<\/\3>)/i
+  );
+  if (labeledBlock && looksLikeCitationText(labeledBlock[4])) {
+    return clipCitation(stripTags(labeledBlock[4]));
+  }
+
+  const inline = source.match(
+    /<(p|div|li|dd)\b[^>]*>\s*(?:<(?:strong|b|span)\b[^>]*>\s*)?(Suggested citation|How to cite(?: this(?: article| paper| work| page)?)?|Cite this(?: article| paper| work)?|Citation|Hivatkozás|Javasolt hivatkozás|Idézés|Idézze(?: így)?)\s*:\s*(?:<\/(?:strong|b|span)>\s*)?([\s\S]*?)<\/\1>/i
+  );
+  if (inline && looksLikeCitationText(inline[3])) return clipCitation(stripTags(inline[3]));
+
+  return '';
+}
+
+function issnFrom(value) {
+  const match = String(value || '').match(/\bISSN[:\s]*([0-9]{4}-[0-9]{3}[0-9X])\b/i);
+  return match ? match[1].toUpperCase() : '';
+}
+
+function seriesNumberFrom(value) {
+  const match = String(value || '').match(/\b(?:Nr\.|No\.|Nº)\s*(\d{4}\/\d+)\b/i);
+  return match ? match[1] : '';
+}
+
+function bibliographicExtras(html, candidate, pageUrl) {
+  const source = String(html || '');
+  const extras = {
+    container:
+      firstMeta(source, [
+        'citation_journal_title',
+        'citation_conference_title',
+        'citation_technical_report_institution',
+        'citation_dissertation_institution',
+        'dc.source',
+        'DC.source',
+      ]) ||
+      (candidate && candidate.container) ||
+      '',
+    volume: firstMeta(source, ['citation_volume']) || (candidate && candidate.volume) || '',
+    issue: firstMeta(source, ['citation_issue']) || (candidate && candidate.issue) || '',
+    pages:
+      [firstMeta(source, ['citation_firstpage']), firstMeta(source, ['citation_lastpage'])].filter(Boolean).join('–') ||
+      (candidate && candidate.pages) ||
+      '',
+    publisher: firstMeta(source, ['citation_publisher', 'dc.publisher', 'DC.publisher']) || (candidate && candidate.publisher) || '',
+    issn: issnFrom(firstMeta(source, ['citation_issn', 'citation_isbn'])) || (candidate && candidate.issn) || issnFrom(source),
+    seriesNumber: (candidate && candidate.seriesNumber) || seriesNumberFrom(`${candidate && candidate.title} ${source} ${pageUrl || ''}`),
+  };
+
+  for (const node of extractJsonLdNodes(source)) {
+    const types = jsonLdTypes(node);
+    if (types.some((type) => ['scholarlyarticle', 'article', 'creativework', 'report', 'thesis'].includes(type))) {
+      extras.container = extras.container || jsonLdText(node.isPartOf) || jsonLdText(node.periodical);
+      extras.publisher = extras.publisher || jsonLdText(node.publisher);
+      extras.issn = extras.issn || issnFrom(jsonLdText(node.issn) || '');
+      extras.volume = extras.volume || jsonLdText(node.volumeNumber);
+      extras.issue = extras.issue || jsonLdText(node.issueNumber);
+    }
+    if (types.includes('website') || types.includes('organization') || types.includes('periodical')) {
+      const name = jsonLdText(node.name);
+      if (name && /working papers|journal|review|studies|periodical|folyóirat/i.test(name)) {
+        extras.container = extras.container || name;
+      }
+    }
+  }
+
+  if (!extras.container) {
+    const series = stripTags(source).match(
+      /\b((?:[\p{L}][\p{L}.'’-]*\s+){0,6}(?:Working Papers|Law Working Papers))\b/u
+    );
+    if (series) extras.container = series[1].trim();
+  }
+  return extras;
+}
+
+function reconstructCitation(candidate, extras = {}) {
+  const authors = ((candidate && candidate.authors) || []).map((name) => String(name || '').trim()).filter(Boolean);
+  const title = String((candidate && candidate.title) || '').trim();
+  const year = String((candidate && candidate.year) || '').trim();
+  const doi = extractDoi((candidate && candidate.doi) || '');
+  const container = String(extras.container || (candidate && candidate.container) || '').trim();
+  const volume = String(extras.volume || (candidate && candidate.volume) || '').trim();
+  const issue = String(extras.issue || (candidate && candidate.issue) || '').trim();
+  const pages = String(extras.pages || (candidate && candidate.pages) || '').trim();
+  const publisher = String(extras.publisher || (candidate && candidate.publisher) || '').trim();
+  const issn = String(extras.issn || (candidate && candidate.issn) || '').trim();
+  const seriesNumber = String(extras.seriesNumber || (candidate && candidate.seriesNumber) || '').trim();
+  const url = safeHttpUrl((candidate && (candidate.sourceUrl || candidate.landingUrl)) || '');
+
+  if (!title || !authors.length) return '';
+  const hasVenue = Boolean(container || doi || seriesNumber || issn || publisher || volume || issue);
+  if (!hasVenue) return '';
+
+  const parts = [`${authors.join(', ')}: ${title}`];
+  if (container) {
+    let venue = container;
+    if (seriesNumber) venue += ` ${seriesNumber}`;
+    else if (volume && issue) venue += ` ${volume}(${issue})`;
+    else if (volume) venue += ` ${volume}`;
+    else if (issue) venue += ` ${issue}`;
+    if (pages) venue += `, ${pages}`;
+    parts.push(venue);
+  } else if (seriesNumber) {
+    parts.push(seriesNumber);
+  }
+  if (publisher && year) parts.push(`${publisher}, ${year}`);
+  else if (year) parts.push(year);
+  if (issn) parts.push(`ISSN ${issn}`);
+  if (doi) parts.push(`https://doi.org/${doi}`);
+  else if (url) parts.push(url);
+  return clipCitation(`${parts.join('. ')}.`.replace(/\.\.+/g, '.'));
+}
+
+function resolveSourceCitation(html, candidate, pageUrl) {
+  const explicit = html ? extractExplicitCitation(html) : '';
+  if (explicit) return explicit;
+  if (candidate && candidate.sourceCitation && looksLikeCitationText(candidate.sourceCitation)) {
+    return clipCitation(candidate.sourceCitation);
+  }
+  return reconstructCitation(candidate, html ? bibliographicExtras(html, candidate, pageUrl) : candidate || {});
+}
+
+function attachSourceFields(candidate, html, pageUrl, submittedUrl) {
+  const next = { ...(candidate || emptyCandidate(pageUrl || submittedUrl || '')) };
+  next.sourceUrl = publicationSourceUrl(next, html, pageUrl, submittedUrl);
+  if (next.sourceUrl && !safeHttpUrl(next.landingUrl)) next.landingUrl = next.sourceUrl;
+  next.sourceCitation = resolveSourceCitation(html, next, pageUrl) || '';
+  return next;
+}
+
 function emptyCandidate(sourceUrl) {
+  const safe = safeHttpUrl(sourceUrl) || sourceUrl || '';
   return {
     title: '',
     authors: [],
@@ -163,8 +424,16 @@ function emptyCandidate(sourceUrl) {
     doi: '',
     keywords: '',
     pdfUrl: '',
-    landingUrl: sourceUrl || '',
-    sourceUrl: sourceUrl || '',
+    landingUrl: safe,
+    sourceUrl: safe,
+    sourceCitation: '',
+    container: '',
+    volume: '',
+    issue: '',
+    pages: '',
+    publisher: '',
+    issn: '',
+    seriesNumber: '',
   };
 }
 
@@ -209,8 +478,16 @@ function parseHtmlPublication(html, pageUrl) {
   candidate.keywords = unique(metaValues(html, ['citation_keywords', 'dc.subject', 'keywords'])).join(', ');
   const pdfMeta = firstMeta(html, ['citation_pdf_url', 'wkhealth_pdf_url']);
   candidate.pdfUrl = pdfMeta || preferPdfUrl(findPdfLinks(html, pageUrl));
-  candidate.landingUrl = pageUrl;
-  return candidate;
+  candidate.landingUrl = safeHttpUrl(pageUrl) || pageUrl;
+  const extras = bibliographicExtras(html, candidate, pageUrl);
+  candidate.container = extras.container;
+  candidate.volume = extras.volume;
+  candidate.issue = extras.issue;
+  candidate.pages = extras.pages;
+  candidate.publisher = extras.publisher;
+  candidate.issn = extras.issn;
+  candidate.seriesNumber = extras.seriesNumber;
+  return attachSourceFields(candidate, html, pageUrl, pageUrl);
 }
 
 function findPdfLinks(html, pageUrl) {
@@ -258,17 +535,24 @@ function findCandidateLinks(html, pageUrl) {
       /zenodo\.org\/record(s)?\//i.test(absolute) ||
       /doi\.org\//i.test(absolute);
     if (!looksLikePaper) continue;
-    candidates.push({
-      title: item.text || doi || absolute,
-      authors: [],
-      abstract: '',
-      year: yearFrom(item.text),
-      doi,
-      keywords: '',
-      pdfUrl: /\.pdf($|[?#])/i.test(absolute) ? absolute : '',
-      landingUrl: absolute,
-      sourceUrl: pageUrl,
-    });
+    candidates.push(
+      attachSourceFields(
+        {
+          title: item.text || doi || absolute,
+          authors: [],
+          abstract: '',
+          year: yearFrom(item.text),
+          doi,
+          keywords: '',
+          pdfUrl: /\.pdf($|[?#])/i.test(absolute) ? absolute : '',
+          landingUrl: safeHttpUrl(absolute) || absolute,
+          sourceUrl: safeHttpUrl(absolute) || absolute,
+        },
+        '',
+        absolute,
+        pageUrl
+      )
+    );
   }
   const seen = new Set();
   return candidates.filter((item) => {
@@ -324,10 +608,19 @@ function candidateFromCrossref(message, sourceUrl) {
   candidate.year = parts[0] ? String(parts[0]) : '';
   candidate.doi = message.DOI || '';
   candidate.keywords = (message.subject || []).join(', ');
-  candidate.landingUrl = message.URL || sourceUrl;
+  candidate.landingUrl = safeHttpUrl(message.URL) || safeHttpUrl(sourceUrl) || sourceUrl;
+  candidate.container = Array.isArray(message['container-title'])
+    ? message['container-title'][0] || ''
+    : message['container-title'] || '';
+  candidate.volume = message.volume || '';
+  candidate.issue = message.issue || '';
+  candidate.pages = message.page || '';
+  candidate.publisher = message.publisher || '';
+  candidate.issn = Array.isArray(message.ISSN) ? message.ISSN[0] || '' : message.ISSN || '';
   const pdfLink = (message.link || []).find((link) => /pdf/i.test(link['content-type'] || '') || /\.pdf$/i.test(link.URL || ''));
   candidate.pdfUrl = pdfLink ? pdfLink.URL : '';
-  return candidate;
+  if (typeof message.citation === 'string') candidate.sourceCitation = clipCitation(message.citation);
+  return attachSourceFields(candidate, '', candidate.landingUrl, sourceUrl);
 }
 
 function candidateFromOpenAlex(work, sourceUrl) {
@@ -338,12 +631,20 @@ function candidateFromOpenAlex(work, sourceUrl) {
   candidate.year = work.publication_year ? String(work.publication_year) : '';
   candidate.doi = extractDoi(work.doi || '');
   candidate.keywords = (work.keywords || []).map((item) => item.display_name || item.keyword).filter(Boolean).join(', ');
-  candidate.landingUrl = (work.primary_location && work.primary_location.landing_page_url) || sourceUrl;
+  candidate.landingUrl =
+    safeHttpUrl(work.primary_location && work.primary_location.landing_page_url) || safeHttpUrl(sourceUrl) || sourceUrl;
   candidate.pdfUrl =
     (work.primary_location && work.primary_location.pdf_url) ||
     (work.open_access && work.open_access.oa_url) ||
     '';
-  return candidate;
+  const locationSource = work.primary_location && work.primary_location.source;
+  candidate.container = (locationSource && (locationSource.display_name || locationSource.host_organization_name)) || '';
+  candidate.volume = (work.biblio && work.biblio.volume) || '';
+  candidate.issue = (work.biblio && work.biblio.issue) || '';
+  candidate.pages = [work.biblio && work.biblio.first_page, work.biblio && work.biblio.last_page].filter(Boolean).join('–');
+  candidate.publisher = (locationSource && locationSource.host_organization_name) || '';
+  candidate.issn = (locationSource && Array.isArray(locationSource.issn) && locationSource.issn[0]) || '';
+  return attachSourceFields(candidate, '', candidate.landingUrl, sourceUrl);
 }
 
 function invertedAbstract(index) {
@@ -418,9 +719,9 @@ async function discoverOrcid(fetcher, url) {
     const doiId = ids.find((item) => String(item['external-id-type'] || '').toLowerCase() === 'doi');
     candidate.doi = doiId ? extractDoi(doiId['external-id-value']) : '';
     candidate.landingUrl =
-      (summary.url && summary.url.value) ||
-      (candidate.doi ? `https://doi.org/${candidate.doi}` : url);
-    candidates.push(candidate);
+      safeHttpUrl(summary.url && summary.url.value) ||
+      (candidate.doi ? `https://doi.org/${candidate.doi}` : safeHttpUrl(url) || url);
+    candidates.push(attachSourceFields(candidate, '', candidate.landingUrl, url));
   }
   return candidates.filter((item) => item.title);
 }
@@ -440,41 +741,101 @@ function normalizeInputUrl(raw) {
   return value;
 }
 
+function citationFileUrls(html, pageUrl) {
+  const urls = [];
+  const re = /<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let match;
+  while ((match = re.exec(String(html || '')))) {
+    const href = match[1];
+    const text = stripTags(match[2]);
+    const absolute = safeHttpUrl(href, pageUrl);
+    if (!absolute) continue;
+    if (/\.txt($|[?#])/i.test(absolute) && (/citation/i.test(absolute) || /txt|citation|hivatkoz/i.test(text))) {
+      urls.push(absolute);
+    }
+  }
+  return unique(urls);
+}
+
+async function citationFromLinkedFiles(fetcher, html, pageUrl) {
+  for (const url of citationFileUrls(html, pageUrl)) {
+    try {
+      const response = await fetcher.fetchUrl(url, { maxBytes: 64 * 1024 });
+      if (response.status >= 400) continue;
+      const text = response.buffer.toString('utf8');
+      const first = text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .find((line) => looksLikeCitationText(line));
+      if (first) return clipCitation(first);
+    } catch {
+      // Keep looking if a citation file cannot be read.
+    }
+  }
+  return '';
+}
+
 async function enrichCandidate(fetcher, candidate) {
   let next = { ...candidate };
+  let landingHtml = '';
+  let landingUrl = next.landingUrl || next.sourceUrl || '';
   if (next.doi) {
     const resolved = await resolveDoi(fetcher, next.doi, next.landingUrl || next.sourceUrl);
     if (resolved) {
       next = {
         ...resolved,
         ...Object.fromEntries(Object.entries(next).filter(([, value]) => (Array.isArray(value) ? value.length : value))),
-        authors: next.authors.length ? next.authors : resolved.authors,
+        authors: next.authors && next.authors.length ? next.authors : resolved.authors,
         title: next.title || resolved.title,
         abstract: next.abstract || resolved.abstract,
         year: next.year || resolved.year,
         keywords: next.keywords || resolved.keywords,
         pdfUrl: next.pdfUrl || resolved.pdfUrl,
         doi: next.doi || resolved.doi,
+        container: next.container || resolved.container,
+        volume: next.volume || resolved.volume,
+        issue: next.issue || resolved.issue,
+        pages: next.pages || resolved.pages,
+        publisher: next.publisher || resolved.publisher,
+        issn: next.issn || resolved.issn,
+        sourceCitation: next.sourceCitation || resolved.sourceCitation,
       };
     }
   }
-  if ((!next.title || !next.authors.length) && next.landingUrl && !/\.pdf($|[?#])/i.test(next.landingUrl)) {
+  const shouldReadLanding =
+    next.landingUrl &&
+    !/\.pdf($|[?#])/i.test(next.landingUrl) &&
+    (!next.title || !(next.authors && next.authors.length) || !next.sourceCitation);
+  if (shouldReadLanding) {
     try {
       const page = await fetcher.fetchUrl(next.landingUrl);
       if (page.status < 400 && !looksLikePdf(page.buffer, page.contentType)) {
-        const parsed = parseHtmlPublication(page.buffer.toString('utf8'), page.finalUrl);
+        landingHtml = page.buffer.toString('utf8');
+        landingUrl = page.finalUrl || next.landingUrl;
+        const parsed = parseHtmlPublication(landingHtml, landingUrl);
         next = {
           ...parsed,
           ...Object.fromEntries(Object.entries(next).filter(([, value]) => (Array.isArray(value) ? value.length : value))),
-          authors: next.authors.length ? next.authors : parsed.authors,
+          authors: next.authors && next.authors.length ? next.authors : parsed.authors,
           title: next.title && next.title !== next.landingUrl ? next.title : parsed.title || next.title,
+          sourceCitation: parsed.sourceCitation || next.sourceCitation,
+          container: next.container || parsed.container,
+          volume: next.volume || parsed.volume,
+          issue: next.issue || parsed.issue,
+          pages: next.pages || parsed.pages,
+          publisher: next.publisher || parsed.publisher,
+          issn: next.issn || parsed.issn,
+          seriesNumber: next.seriesNumber || parsed.seriesNumber,
         };
       }
     } catch {
       // Keep the candidate even if the landing page cannot be read.
     }
   }
-  return next;
+  if (!next.sourceCitation && landingHtml) {
+    next.sourceCitation = await citationFromLinkedFiles(fetcher, landingHtml, landingUrl);
+  }
+  return attachSourceFields(next, landingHtml, landingUrl, next.sourceUrl || next.landingUrl);
 }
 
 async function discoverPublications(rawUrl, fetcher) {
@@ -483,15 +844,20 @@ async function discoverPublications(rawUrl, fetcher) {
   const arxivId = extractArxivId(sourceUrl);
 
   if (isOrcidUrl(sourceUrl)) {
-    const candidates = await discoverOrcid(fetcher, sourceUrl);
-    return { kind: 'multi', sourceUrl, candidates };
+    const discovered = await discoverOrcid(fetcher, sourceUrl);
+    const candidates = [];
+    for (const candidate of discovered) {
+      candidates.push(await enrichCandidate(fetcher, candidate));
+    }
+    return { kind: 'multi', sourceUrl: safeHttpUrl(sourceUrl) || sourceUrl, candidates };
   }
 
   if (doi && (/doi\.org\//i.test(sourceUrl) || sourceUrl === `https://doi.org/${doi}`)) {
     const resolved = (await resolveDoi(fetcher, doi, sourceUrl)) || emptyCandidate(sourceUrl);
     resolved.doi = resolved.doi || doi;
     resolved.landingUrl = resolved.landingUrl || sourceUrl;
-    return { kind: 'single', sourceUrl, candidates: [resolved] };
+    const enriched = await enrichCandidate(fetcher, resolved);
+    return { kind: 'single', sourceUrl: safeHttpUrl(sourceUrl) || sourceUrl, candidates: [enriched] };
   }
 
   const response = await fetcher.fetchUrl(sourceUrl, { maxBytes: fetcher.maxPdfBytes });
@@ -502,12 +868,18 @@ async function discoverPublications(rawUrl, fetcher) {
   if (looksLikePdf(response.buffer, response.contentType)) {
     const candidate = emptyCandidate(response.finalUrl);
     candidate.title = filenameFromUrl(response.finalUrl).replace(/\.pdf$/i, '');
-    candidate.pdfUrl = response.finalUrl;
+    candidate.pdfUrl = safeHttpUrl(response.finalUrl) || response.finalUrl;
     candidate.doi = doi;
     if (arxivId) {
       candidate.landingUrl = `https://arxiv.org/abs/${arxivId}`;
     }
-    return { kind: 'single', sourceUrl, candidates: [candidate], pdf: { buffer: response.buffer, filename: filenameFromUrl(response.finalUrl) } };
+    const finalized = attachSourceFields(candidate, '', candidate.landingUrl || response.finalUrl, sourceUrl);
+    return {
+      kind: 'single',
+      sourceUrl: safeHttpUrl(response.finalUrl) || sourceUrl,
+      candidates: [finalized],
+      pdf: { buffer: response.buffer, filename: filenameFromUrl(response.finalUrl) },
+    };
   }
 
   const html = response.buffer.toString('utf8');
@@ -517,16 +889,32 @@ async function discoverPublications(rawUrl, fetcher) {
       const parsed = parseHtmlPublication(html, response.finalUrl);
       if (parsed.title) candidates = [parsed];
     }
-    return { kind: candidates.length > 1 ? 'multi' : 'single', sourceUrl: response.finalUrl, candidates };
+    const enriched = [];
+    for (const candidate of candidates) {
+      enriched.push(await enrichCandidate(fetcher, candidate));
+    }
+    return {
+      kind: enriched.length > 1 ? 'multi' : 'single',
+      sourceUrl: safeHttpUrl(response.finalUrl) || sourceUrl,
+      candidates: enriched,
+    };
   }
 
   let candidate = parseHtmlPublication(html, response.finalUrl);
   if (doi) candidate.doi = candidate.doi || doi;
   if (arxivId && !candidate.pdfUrl) candidate.pdfUrl = `https://arxiv.org/pdf/${arxivId}.pdf`;
+  if (!candidate.sourceCitation) {
+    candidate.sourceCitation = await citationFromLinkedFiles(fetcher, html, response.finalUrl);
+  }
+  candidate = attachSourceFields(candidate, html, response.finalUrl, sourceUrl);
   if (candidate.doi) {
     candidate = await enrichCandidate(fetcher, candidate);
   }
-  return { kind: 'single', sourceUrl: response.finalUrl, candidates: [candidate] };
+  return {
+    kind: 'single',
+    sourceUrl: candidate.sourceUrl || safeHttpUrl(response.finalUrl) || sourceUrl,
+    candidates: [candidate],
+  };
 }
 
 async function materializeCandidate(fetcher, candidate) {
@@ -546,4 +934,9 @@ module.exports = {
   extractOrcid,
   normalizeInputUrl,
   downloadPdfIfPublic,
+  safeHttpUrl,
+  optionalHttpUrl,
+  extractExplicitCitation,
+  reconstructCitation,
+  attachSourceFields,
 };

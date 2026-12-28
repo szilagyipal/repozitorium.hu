@@ -73,6 +73,8 @@ async function migrate() {
   await ensureColumn('consent_records', 'archive_drive_markdown_id', "VARCHAR(128) NOT NULL DEFAULT ''");
   await ensureColumn('consent_records', 'archive_drive_json_id', "VARCHAR(128) NOT NULL DEFAULT ''");
   await ensureColumn('papers', 'publication_year', "VARCHAR(16) NOT NULL DEFAULT ''");
+  await ensureColumn('papers', 'source_url', 'VARCHAR(2048) NULL');
+  await ensureColumn('papers', 'source_citation', 'TEXT NULL');
 }
 
 async function ensureColumn(table, column, definition) {
