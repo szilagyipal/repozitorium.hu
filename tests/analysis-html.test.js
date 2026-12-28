@@ -48,6 +48,8 @@ describe('author-only detailed analysis rendering', () => {
     assert.match(html, /ellenőrzött/);
     assert.match(html, /Supports the cited claim/);
     assert.match(html, /href="https:\/\/doi.org\/10.0000\/example.analysis"/);
+    assert.match(html, /<ul class="citation-list">/);
+    assert.doesNotMatch(html, /<ol>/);
     assert.match(html, /target="_blank" rel="noopener noreferrer"/);
   });
 

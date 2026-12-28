@@ -228,7 +228,7 @@ function modelAnalysis(locale, run) {
       citations.length
         ? `<details class="citation-breakdown">
             <summary>${escapeHtml(t(locale, 'analysisCitations'))}</summary>
-            <ol>${citations.map((citation, index) => citationItem(locale, citation, index)).join('')}</ol>
+            <ul class="citation-list">${citations.map((citation, index) => citationItem(locale, citation, index)).join('')}</ul>
           </details>`
         : ''
     }
