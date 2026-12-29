@@ -19,11 +19,37 @@ function textOrEmpty(value) {
   return String(value).trim();
 }
 
+const HU_STOPWORDS = new Set(['és', 'hogy', 'nem', 'az', 'egy', 'van', 'volt', 'tanulmány', 'hivatkozás', 'pontszám']);
+const EN_STOPWORDS = new Set(['the', 'and', 'of', 'is', 'to', 'that', 'for', 'with', 'this', 'from']);
+
+function languageTokens(text) {
+  return textOrEmpty(text).toLowerCase().match(/[a-záéíóöőúüű]+/gi) || [];
+}
+
+function hungarianDiacriticRatio(text) {
+  const letters = [...textOrEmpty(text)].filter((ch) => /\p{L}/u.test(ch));
+  if (!letters.length) return 0;
+  const marked = letters.filter((ch) => /[áéíóöőúüű]/i.test(ch)).length;
+  return marked / letters.length;
+}
+
 function looksHungarian(text) {
   const value = textOrEmpty(text);
   if (!value) return false;
-  if (/[áéíóöőúüűÁÉÍÓÖŐÚÜŰ]/.test(value)) return true;
-  return /\b(a|az|és|hogy|nem|van|volt|tanulmány|hivatkozás|pontszám)\b/i.test(value);
+  const tokens = languageTokens(value);
+  const huHits = tokens.filter((token) => HU_STOPWORDS.has(token)).length;
+  const enHits = tokens.filter((token) => EN_STOPWORDS.has(token)).length;
+  const ratio = hungarianDiacriticRatio(value);
+  if (ratio >= 0.02 && huHits >= enHits) return true;
+  if (ratio > 0 && huHits >= 1 && huHits >= enHits) return true;
+  return huHits >= 2 && huHits > enHits;
+}
+
+function looksEnglish(text) {
+  const value = textOrEmpty(text);
+  if (!value || looksHungarian(value)) return false;
+  const tokens = languageTokens(value);
+  return tokens.some((token) => EN_STOPWORDS.has(token)) || /[A-Za-z]/.test(value);
 }
 
 function pickPublicSummary(findings, locale) {
@@ -87,6 +113,7 @@ function needsHungarianTranslation(findings) {
 module.exports = {
   parseFindings,
   looksHungarian,
+  looksEnglish,
   pickPublicSummary,
   summariesFromRuns,
   attachPublicSummaries,

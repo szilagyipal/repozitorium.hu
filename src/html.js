@@ -321,6 +321,8 @@ function citationCheckerStatusKey(status) {
       return 'skipped';
     case 'ACCEPTED_PRACTICE':
       return 'accepted';
+    case 'CASE_LAW_UNINDEXED':
+      return 'unindexed';
     default:
       return 'unknown';
   }
@@ -338,6 +340,8 @@ function citationCheckerStatusLabel(locale, status) {
       return t(locale, 'citationCheckerStatusSkipped');
     case 'accepted':
       return t(locale, 'citationCheckerStatusAccepted');
+    case 'unindexed':
+      return t(locale, 'citationCheckerStatusCaseLawUnindexed');
     default:
       return textOrEmpty(status);
   }
@@ -453,6 +457,7 @@ function citationCheckerSection(locale, citationChecker, options = {}) {
       <div><dt>${escapeHtml(t(locale, 'citationCheckerStatusMajor'))}</dt><dd>${escapeHtml(refs.major || 0)}</dd></div>
       <div><dt>${escapeHtml(t(locale, 'citationCheckerStatusSkipped'))}</dt><dd>${escapeHtml(refs.skipped || 0)}</dd></div>
       <div><dt>${escapeHtml(t(locale, 'citationCheckerStatusAccepted'))}</dt><dd>${escapeHtml(refs.accepted_practice || 0)}</dd></div>
+      <div><dt>${escapeHtml(t(locale, 'citationCheckerStatusCaseLawUnindexed'))}</dt><dd>${escapeHtml(refs.case_law_unindexed || 0)}</dd></div>
       <div><dt>${escapeHtml(t(locale, 'citationCheckerClaimsChecked'))}</dt><dd>${escapeHtml(claims.checked || 0)}</dd></div>
       <div><dt>${escapeHtml(t(locale, 'citationCheckerVerdictSupported'))}</dt><dd>${escapeHtml(claims.supported || 0)}</dd></div>
       <div><dt>${escapeHtml(t(locale, 'citationCheckerVerdictInconclusive'))}</dt><dd>${escapeHtml(claims.inconclusive || 0)}</dd></div>

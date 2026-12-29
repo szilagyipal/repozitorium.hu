@@ -255,6 +255,7 @@
   "citationCheckerStatusMajor": "jelentős eltérés",
   "citationCheckerStatusSkipped": "kihagyva",
   "citationCheckerStatusAccepted": "Elfogadott hivatkozási gyakorlat (EBHT/ECR 00000 helyőrző)",
+  "citationCheckerStatusCaseLawUnindexed": "Nem ellenőrizhető a Crossref/OpenAlex adatbázisban (esetjog)",
   "citationCheckerVerdictSupported": "alátámasztott",
   "citationCheckerVerdictInconclusive": "nem egyértelmű",
   "citationCheckerVerdictNoFulltext": "teljes szöveg nem elérhető",

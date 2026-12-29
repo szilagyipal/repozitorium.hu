@@ -18,7 +18,7 @@ Usage:
   worker.py jobs            only screening jobs
   worker.py rechecks        only due rechecks
   worker.py status          list jobs and rechecks without doing anything
-  worker.py --regenerate-public-summary <paper_id>
+  worker.py --regenerate-public-summary <paper_id> [--force]
                             write a real Hungarian summary_hu and an English summary_en from stored findings, without re-scoring
 """
 from __future__ import annotations
@@ -97,14 +97,22 @@ CITATION_CHECKER_EVIDENCE_LIMIT = 4
 CITATION_CHECKER_PROMPT_CLAIMS = 12
 CITATION_CHECKER_PROMPT_DISCREPANCIES = 12
 ACCEPTED_PRACTICE_STATUS = "ACCEPTED_PRACTICE"
+CASE_LAW_UNINDEXED_STATUS = "CASE_LAW_UNINDEXED"
 ECR_PLACEHOLDER_NOTE_HU = "Elfogadott hivatkozási gyakorlat (EBHT/ECR 00000 helyőrző)"
 ECR_PLACEHOLDER_NOTE_EN = "Accepted citation practice (ECR 00000 placeholder)"
+CASE_LAW_UNINDEXED_NOTE_HU = "Nem ellenőrizhető a Crossref/OpenAlex adatbázisban (esetjog)"
+CASE_LAW_UNINDEXED_NOTE_EN = "not verifiable in Crossref/OpenAlex (case law)"
 ECR_PLACEHOLDER_RULE = (
     "An ECR/EBHT/EBHR report reference (including General Court ECR II and Civil Service Tribunal reports) "
     "with an all-zero page placeholder such as I-00000, II-0000, 00000, or p. I-00000 is a legitimate citation "
     "of a judgment that was already available online but not yet published in the Reports at the time of writing. "
     "Do not count it as an inaccurate, incomplete, or fabricated citation, and do not lower the citation-accuracy "
-    "score for it. Still check the case by case number, name, and date (for example C-xxx/yy or ECLI) where possible."
+    "score for it. Still check the case by case number, name, and date (for example C-xxx/yy or ECLI) where possible. "
+    "A Court of Justice, General Court, or Civil Service Tribunal case that is simply missing from Crossref or OpenAlex "
+    "is not an error merely because case law is not indexed there. Treat that as not verifiable in Crossref/OpenAlex "
+    "(case law), unless there is a real discrepancy such as a wrong case number, party names, date, or a non-zero "
+    "page number that contradicts other data. Do not treat an unindexed CJEU citation as accepted ECR 00000 practice "
+    "unless the reference actually contains the all-zero placeholder."
 )
 
 
@@ -989,9 +997,11 @@ def citation_checker_prompt(artifact_dir: str) -> str:
         "Skip Step 4: do not open citation-check-viewer and do not call load_audit. This is a headless server run.\n"
         "Do not wait for interactive confirmation or a license prompt.\n"
         + ECR_PLACEHOLDER_RULE
-        + " If verification would otherwise mark such a reference as MINOR_INCONSISTENCY or MAJOR_INCONSISTENCY "
-        "only because of the zero placeholder, or because Crossref/OpenAlex have no record of a CJEU case, "
-        "keep the finding neutral rather than as an error."
+        + " If verification would otherwise mark a reference as MINOR_INCONSISTENCY or MAJOR_INCONSISTENCY "
+        "only because of an all-zero ECR/EBHT/EBHR placeholder, keep that finding as accepted practice. "
+        "If a CJEU case is marked inconsistent only because Crossref/OpenAlex have no record, keep it neutral as "
+        "not verifiable in Crossref/OpenAlex (case law). Do not hide a wrong case number, party names, date, "
+        "or a contradictory non-zero page number."
     )
 
 
@@ -1173,13 +1183,22 @@ def parse_fact_check(payload) -> list:
 
 
 def citation_checker_counts(references: list, claims: list) -> dict:
-    ref_counts = {"checked": len(references), "correct": 0, "minor": 0, "major": 0, "skipped": 0, "accepted_practice": 0}
+    ref_counts = {
+        "checked": len(references),
+        "correct": 0,
+        "minor": 0,
+        "major": 0,
+        "skipped": 0,
+        "accepted_practice": 0,
+        "case_law_unindexed": 0,
+    }
     status_map = {
         "CORRECT": "correct",
         "MINOR_INCONSISTENCY": "minor",
         "MAJOR_INCONSISTENCY": "major",
         "SKIPPED": "skipped",
         ACCEPTED_PRACTICE_STATUS: "accepted_practice",
+        CASE_LAW_UNINDEXED_STATUS: "case_law_unindexed",
     }
     for item in references:
         key = status_map.get(str(item.get("status") or "").upper())
@@ -1259,7 +1278,12 @@ def paper_snippets_for_reference(blob: str, paper_text: str) -> str:
 
 
 SERIOUS_CITATION_DISCREPANCY = re.compile(
-    r"\b(title|author|authors|year|doi|fabricat|invented|does not exist|wrong case|case number)\b",
+    r"\b(title|author|authors|party|parties|year|date|doi|fabricat|invented|does not exist|"
+    r"wrong case|case number)\b",
+    re.I,
+)
+NONZERO_REPORT_PAGE = re.compile(
+    r"(?:(?:p(?:age|\.)?\s*)?(?:I{1,3}|II|III|IV|SC|CS)\s*[-–—]\s*)(?!0{4,}\b)\d{2,}",
     re.I,
 )
 PLACEHOLDER_DISCREPANCY = re.compile(
@@ -1283,11 +1307,27 @@ def discrepancies_allow_placeholder_downgrade(discrepancies: list) -> bool:
             PLACEHOLDER_DISCREPANCY.search(text) or has_ecr_placeholder(text)
         ):
             return False
+        if NONZERO_REPORT_PAGE.search(text) and not has_ecr_placeholder(text):
+            return False
         if not (
             PLACEHOLDER_DISCREPANCY.search(text)
             or NOT_FOUND_DISCREPANCY.search(text)
             or has_ecr_placeholder(text)
         ):
+            return False
+    return True
+
+
+def discrepancies_are_only_unindexed(discrepancies: list) -> bool:
+    if not discrepancies:
+        return True
+    for item in discrepancies:
+        text = item or ""
+        if SERIOUS_CITATION_DISCREPANCY.search(text):
+            return False
+        if NONZERO_REPORT_PAGE.search(text):
+            return False
+        if not NOT_FOUND_DISCREPANCY.search(text):
             return False
     return True
 
@@ -1313,21 +1353,24 @@ def apply_ecr_placeholder_policy(references: list, verified_rows: list, extracte
         cjeu = is_cjeu_case_reference(blob)
         no_index = not text_value(source.get("openalex_id")) and not text_value(source.get("crossref_doi"))
         discrepancies = row.get("discrepancies") or []
-        downgrade = False
-        reason = ""
-        if status in ("MINOR_INCONSISTENCY", "MAJOR_INCONSISTENCY"):
-            if placeholder and discrepancies_allow_placeholder_downgrade(discrepancies):
-                downgrade = True
-                reason = "ecr_placeholder"
-            elif cjeu and no_index and discrepancies_allow_placeholder_downgrade(discrepancies):
-                downgrade = True
-                reason = "cjeu_unindexed"
-        if downgrade:
-            row["original_status"] = status
-            row["status"] = ACCEPTED_PRACTICE_STATUS
-            row["accepted_practice"] = reason
-            row["accepted_practice_note_hu"] = ECR_PLACEHOLDER_NOTE_HU
-            row["accepted_practice_note_en"] = ECR_PLACEHOLDER_NOTE_EN
+        if status in ("MINOR_INCONSISTENCY", "MAJOR_INCONSISTENCY", "SKIPPED"):
+            if placeholder and status != "SKIPPED" and discrepancies_allow_placeholder_downgrade(discrepancies):
+                row["original_status"] = status
+                row["status"] = ACCEPTED_PRACTICE_STATUS
+                row["accepted_practice"] = "ecr_placeholder"
+                row["accepted_practice_note_hu"] = ECR_PLACEHOLDER_NOTE_HU
+                row["accepted_practice_note_en"] = ECR_PLACEHOLDER_NOTE_EN
+            elif (
+                cjeu
+                and no_index
+                and not placeholder
+                and discrepancies_are_only_unindexed(discrepancies)
+            ):
+                row["original_status"] = status
+                row["status"] = CASE_LAW_UNINDEXED_STATUS
+                row["case_law_unindexed"] = True
+                row["case_law_note_hu"] = CASE_LAW_UNINDEXED_NOTE_HU
+                row["case_law_note_en"] = CASE_LAW_UNINDEXED_NOTE_EN
         updated.append(row)
     return updated
 
@@ -1394,7 +1437,8 @@ def citation_checker_prompt_block(citation_checker) -> str:
             "Reference existence: "
             f"checked={refs.get('checked', 0)}, correct={refs.get('correct', 0)}, "
             f"minor={refs.get('minor', 0)}, major={refs.get('major', 0)}, skipped={refs.get('skipped', 0)}, "
-            f"accepted_practice={refs.get('accepted_practice', 0)}"
+            f"accepted_practice={refs.get('accepted_practice', 0)}, "
+            f"case_law_unindexed={refs.get('case_law_unindexed', 0)}"
         ),
         ECR_PLACEHOLDER_RULE,
         (
@@ -1424,6 +1468,18 @@ def citation_checker_prompt_block(citation_checker) -> str:
             lines.append(
                 f"- {item.get('id')}: {ACCEPTED_PRACTICE_STATUS} | {title} | "
                 f"{item.get('accepted_practice_note_en') or ECR_PLACEHOLDER_NOTE_EN}"
+            )
+    unindexed = [
+        item for item in citation_checker.get("references") or []
+        if str(item.get("status") or "").upper() == CASE_LAW_UNINDEXED_STATUS
+    ]
+    if unindexed:
+        lines.append("Case law not verifiable in Crossref/OpenAlex, not errors:")
+        for item in unindexed[:CITATION_CHECKER_PROMPT_DISCREPANCIES]:
+            title = item.get("title") or item.get("id")
+            lines.append(
+                f"- {item.get('id')}: {CASE_LAW_UNINDEXED_STATUS} | {title} | "
+                f"{item.get('case_law_note_en') or CASE_LAW_UNINDEXED_NOTE_EN}"
             )
     claim_rows = citation_checker.get("claims") or []
     if claim_rows:
@@ -2494,63 +2550,80 @@ def process_recheck(site: Site, rc: dict) -> dict:
 
 # ---------------------------------------------------------------- main
 
+HU_DIACRITIC_RE = re.compile(r"[áéíóöőúüűÁÉÍÓÖŐÚÜŰ]")
+HU_STOPWORDS = {"és", "hogy", "nem", "az", "egy", "van", "volt", "tanulmány", "hivatkozás", "pontszám"}
+EN_STOPWORDS = {"the", "and", "of", "is", "to", "that", "for", "with", "this", "from"}
+
+
+def language_tokens(text: str) -> list:
+    return re.findall(r"[A-Za-záéíóöőúüűÁÉÍÓÖŐÚÜŰ]+", (text or "").lower())
+
+
+def hungarian_diacritic_ratio(text: str) -> float:
+    letters = [ch for ch in (text or "") if ch.isalpha()]
+    if not letters:
+        return 0.0
+    marked = sum(1 for ch in letters if HU_DIACRITIC_RE.match(ch))
+    return marked / len(letters)
+
+
 def looks_hungarian(text: str) -> bool:
     value = (text or "").strip()
     if not value:
         return False
-    if re.search(r"[áéíóöőúüűÁÉÍÓÖŐÚÜŰ]", value):
+    tokens = language_tokens(value)
+    hu_hits = sum(1 for token in tokens if token in HU_STOPWORDS)
+    en_hits = sum(1 for token in tokens if token in EN_STOPWORDS)
+    ratio = hungarian_diacritic_ratio(value)
+    if ratio >= 0.02 and hu_hits >= en_hits:
         return True
-    return bool(re.search(r"\b(a|az|és|hogy|nem|van|volt|tanulmány|hivatkozás|pontszám)\b", value, re.I))
+    if ratio > 0 and hu_hits >= 1 and hu_hits >= en_hits:
+        return True
+    # `a` / `az` alone are never decisive: English also uses "a".
+    return hu_hits >= 2 and hu_hits > en_hits
 
 
 def looks_english(text: str) -> bool:
     value = (text or "").strip()
     if not value or looks_hungarian(value):
         return False
-    return bool(re.search(r"[A-Za-z]", value))
+    tokens = language_tokens(value)
+    en_hits = sum(1 for token in tokens if token in EN_STOPWORDS)
+    return en_hits >= 1 or bool(re.search(r"[A-Za-z]", value))
 
 
 def text_or_empty(value) -> str:
     return str(value or "").strip()
 
 
-def collect_public_summary_sources(findings: dict) -> dict:
+def overall_summary_texts(findings: dict) -> list:
     data = findings if isinstance(findings, dict) else {}
+    texts = []
+    for key in ("summary_hu", "summary_en", "summary"):
+        text = text_or_empty(data.get(key))
+        if text and text not in texts:
+            texts.append(text)
+    for model in data.get("models") or []:
+        model_findings = (model or {}).get("findings") or {}
+        for key in ("summary_hu", "summary_en", "summary"):
+            text = text_or_empty(model_findings.get(key))
+            if text and text not in texts:
+                texts.append(text)
+    return texts
+
+
+def collect_public_summary_sources(findings: dict) -> dict:
     hu_candidates = []
     en_candidates = []
-    other = []
-
-    def consider(value):
-        text = text_or_empty(value)
-        if not text:
-            return
+    for text in overall_summary_texts(findings):
         if looks_hungarian(text):
             hu_candidates.append(text)
         elif looks_english(text):
             en_candidates.append(text)
-        else:
-            other.append(text)
-
-    consider(data.get("summary_hu"))
-    consider(data.get("summary_en"))
-    consider(data.get("summary"))
-    for model in data.get("models") or []:
-        model_findings = (model or {}).get("findings") or {}
-        consider(model_findings.get("summary_hu"))
-        consider(model_findings.get("summary_en"))
-        consider(model_findings.get("summary"))
-        consider(model_findings.get("originality_note"))
-        consider(model_findings.get("methodology_note"))
-        for concern in model_findings.get("concerns") or []:
-            consider(concern)
-    consider(data.get("originality_note"))
-    consider(data.get("methodology_note"))
-    for concern in data.get("concerns") or []:
-        consider(concern)
     return {
         "summary_hu": hu_candidates[0] if hu_candidates else "",
         "summary_en": en_candidates[0] if en_candidates else "",
-        "notes": other[:6],
+        "notes": [],
         "hu_candidates": hu_candidates,
         "en_candidates": en_candidates,
     }
@@ -2563,13 +2636,13 @@ def translation_prompt(sources: dict) -> str:
         "Return ONLY a JSON object with this shape:\n"
         '{"summary_hu": "short overall assessment in Hungarian", "summary_en": "short overall assessment in English"}\n'
         "summary_hu must be natural academic Hungarian. summary_en must be English.\n"
-        "Use the stored findings below. If a Hungarian summary is already present, keep its meaning. "
+        "Use only the stored overall summary fields below. Do not use footnote remarks, concern lists, or citation notes.\n"
+        "If a Hungarian summary is already present, keep its meaning. "
         "If only an English summary is present, translate it into Hungarian. "
         "If only a Hungarian summary is present, translate it into English.\n"
         "Keep titles, DOIs, ECLIs, and case numbers verbatim.\n"
         f"Existing Hungarian summary: {sources.get('summary_hu') or '-'}\n"
         f"Existing English summary: {sources.get('summary_en') or '-'}\n"
-        f"Other stored notes: {json.dumps(sources.get('notes') or [], ensure_ascii=False)}\n"
     )
 
 
@@ -2598,21 +2671,33 @@ def call_raw_model_json(spec: str, prompt: str) -> dict:
     return parsed
 
 
-def translate_public_summaries(findings: dict) -> dict:
-    sources = collect_public_summary_sources(findings)
-    summary_hu = sources["summary_hu"]
-    summary_en = sources["summary_en"]
-    if summary_hu and looks_hungarian(summary_hu) and summary_en and looks_english(summary_en):
+def translate_public_summaries(findings: dict, force: bool = False) -> dict:
+    data = findings if isinstance(findings, dict) else {}
+    stored_hu = text_or_empty(data.get("summary_hu"))
+    stored_en = text_or_empty(data.get("summary_en"))
+    sources = collect_public_summary_sources(data)
+    keep_hu = bool(stored_hu) and not force
+    keep_en = bool(stored_en) and not force
+    summary_hu = stored_hu if keep_hu else sources["summary_hu"]
+    summary_en = stored_en if keep_en else sources["summary_en"]
+    if keep_hu and keep_en:
+        return {"summary_hu": stored_hu, "summary_en": stored_en, "translated": False}
+    hu_ready = keep_hu or (summary_hu and looks_hungarian(summary_hu))
+    en_ready = keep_en or (summary_en and looks_english(summary_en))
+    if not force and hu_ready and en_ready:
         return {"summary_hu": summary_hu, "summary_en": summary_en, "translated": False}
-    prompt = translation_prompt(sources)
+    prompt = translation_prompt({
+        "summary_hu": summary_hu if looks_hungarian(summary_hu) else sources["summary_hu"],
+        "summary_en": summary_en if looks_english(summary_en) else sources["summary_en"],
+    })
     errors = []
     for spec in (PRIMARY_MODELS[1], PRIMARY_MODELS[0]):
         try:
             parsed = parse_translation_json(call_raw_model_json(spec, prompt))
-            if summary_hu and looks_hungarian(summary_hu):
-                parsed["summary_hu"] = summary_hu
-            if summary_en and looks_english(summary_en):
-                parsed["summary_en"] = summary_en
+            if keep_hu:
+                parsed["summary_hu"] = stored_hu
+            if keep_en:
+                parsed["summary_en"] = stored_en
             parsed["translated"] = True
             return parsed
         except Exception as exc:
@@ -2621,39 +2706,54 @@ def translate_public_summaries(findings: dict) -> dict:
     raise RuntimeError("could not produce Hungarian and English public summaries: " + "; ".join(errors))
 
 
-def regenerate_public_summary(site: Site, paper_id: str) -> dict:
+def regenerate_public_summary(site: Site, paper_id: str, force: bool = False) -> dict:
     listing = site._json("/api/screening/public-summaries?paper_id=" + urllib.parse.quote(str(paper_id)))
     papers = listing.get("papers") or []
     if not papers:
         raise SystemExit(f"no screening result for {paper_id}")
     paper = papers[0]
     findings = paper.get("findings") or {}
-    translated = translate_public_summaries(findings)
+    translated = translate_public_summaries(findings, force=force)
     summary_hu = translated["summary_hu"]
     summary_en = translated["summary_en"]
-    if not looks_hungarian(summary_hu):
+    stored_hu = text_or_empty(findings.get("summary_hu"))
+    stored_en = text_or_empty(findings.get("summary_en"))
+    if stored_hu and not force:
+        summary_hu = stored_hu
+    if stored_en and not force:
+        summary_en = stored_en
+    if summary_hu and looks_hungarian(summary_hu) is False and (force or not stored_hu):
         raise RuntimeError("refusing to store a non-Hungarian summary_hu")
-    site._json(
-        f"/api/screening/public-summaries/{paper['id']}",
-        "POST",
-        {"summary_hu": summary_hu, "summary_en": summary_en},
-    )
+    payload = {}
+    if force or not stored_hu:
+        payload["summary_hu"] = summary_hu
+    if force or not stored_en:
+        payload["summary_en"] = summary_en
+    if payload:
+        site._json(
+            f"/api/screening/public-summaries/{paper['id']}",
+            "POST",
+            payload,
+        )
     return {
         "paper_id": paper["id"],
         "public_id": paper["public_id"],
         "summary_hu": summary_hu,
         "summary_en": summary_en,
         "translated": translated.get("translated", False),
+        "force": force,
     }
 
 
 def main():
     if len(sys.argv) >= 2 and sys.argv[1] == "--regenerate-public-summary":
-        if len(sys.argv) < 3:
-            raise SystemExit("usage: worker.py --regenerate-public-summary <paper_id>")
+        args = [item for item in sys.argv[2:] if item != "--force"]
+        force = "--force" in sys.argv[2:]
+        if len(args) != 1:
+            raise SystemExit("usage: worker.py --regenerate-public-summary <paper_id> [--force]")
         site = Site(BASE_URL, API_TOKEN)
         os.makedirs(WORK_DIR, exist_ok=True)
-        print(json.dumps(regenerate_public_summary(site, sys.argv[2]), ensure_ascii=False, indent=2))
+        print(json.dumps(regenerate_public_summary(site, args[0], force=force), ensure_ascii=False, indent=2))
         return
     cmd = sys.argv[1] if len(sys.argv) > 1 else "once"
     if cmd != "status":
