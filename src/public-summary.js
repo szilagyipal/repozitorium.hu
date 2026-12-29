@@ -68,10 +68,20 @@ function attachPublicSummaries(merged, runs) {
 function fillStoredSummaries(findings) {
   const data = { ...parseFindings(findings) };
   const summary = textOrEmpty(data.summary);
+  const storedHu = textOrEmpty(data.summary_hu);
+  if (storedHu && !looksHungarian(storedHu)) {
+    if (!textOrEmpty(data.summary_en)) data.summary_en = storedHu;
+    data.summary_hu = '';
+  }
   if (!textOrEmpty(data.summary_hu) && summary && looksHungarian(summary)) data.summary_hu = summary;
   if (!textOrEmpty(data.summary_en) && summary && !looksHungarian(summary)) data.summary_en = summary;
   if (!textOrEmpty(data.summary) && textOrEmpty(data.summary_hu)) data.summary = data.summary_hu;
   return data;
+}
+
+function needsHungarianTranslation(findings) {
+  const data = fillStoredSummaries(findings);
+  return !looksHungarian(data.summary_hu);
 }
 
 module.exports = {
@@ -81,4 +91,5 @@ module.exports = {
   summariesFromRuns,
   attachPublicSummaries,
   fillStoredSummaries,
+  needsHungarianTranslation,
 };

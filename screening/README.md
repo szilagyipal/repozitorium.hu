@@ -69,6 +69,8 @@ python3 screening/worker.py loop
 python3 screening/worker.py --regenerate-public-summary <paper_id>
 ```
 
+`--regenerate-public-summary` detects the language of the stored summaries and, when needed, asks Gemini Helium High through `agy`, with Grok as fallback, to write a Hungarian `summary_hu` and an English `summary_en`. It does not change scores. `npm run translate-public-summaries` on the website server only copies summaries whose language is already clear; it does not translate.
+
 Run only one worker at a time. A second process exits if another run holds the lock.
 
 ## CLI safety
@@ -94,7 +96,7 @@ When Pal asks to schedule the worker, copy the example plist to `~/Library/Launc
 3. Extracts text with `pdftotext` when available, otherwise with PyMuPDF, and takes the longer of the PDF references and the references supplied by the author. PDF references come from a References or Bibliography heading when one is present. If the paper cites only in numbered footnotes, the worker uses a conservative footnote fallback and keeps entries that look like real citations.
 4. Resolves each reference by DOI, arXiv ID, or title search in OpenAlex, with Crossref as fallback.
 5. Obtains a permitted copy from an open-access PDF, CORE open-access full text, or a legitimate local copy. Otherwise the reference is marked `unchecked`.
-6. Sends the paper text, the evidence, and a concise citation-checker summary to Grok 4.7 and Gemini Helium High. The author-only analysis remains in Hungarian and should explain the citation-checker findings.
+6. Sends the paper text, the evidence, and a concise citation-checker summary to Grok 4.7 and Gemini Helium High. The author-only analysis remains in Hungarian and should explain the citation-checker findings. An ECR/EBHT/EBHR report citation with an all-zero page placeholder such as `I-00000` is accepted practice and is not treated as a citation error.
 7. Submits each result to `POST /api/screening/jobs/:id/models`, including the compact `citation_checker` object. The website stores that object in `screening_results.findings_json` and shows it only on the author page `/account/papers/:id`. The website treats a difference of 3 or more points in any category as a substantial disagreement, combines scores by median, and refers unresolved cases to Pal. After each jobs run, the worker lists screening jobs again and logs any paper that is still queued, screening, or waiting for a third model.
 8. If the job is `awaiting_third_model`, runs Gemini Neon High and submits it.
 9. Rechecks published papers every three months for retractions, corrections, and later works with a near-identical title.

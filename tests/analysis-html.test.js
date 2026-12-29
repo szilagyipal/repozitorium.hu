@@ -206,6 +206,28 @@ describe('author-only detailed analysis rendering', () => {
     assert.match(failed, /A hivatkozás-ellenőrzés nem futott le/);
     const failedEn = citationCheckerSection('en', { status: 'failed', error: 'timeout' });
     assert.match(failedEn, /The citation check did not complete/);
+
+    const accepted = citationCheckerSection('hu', {
+      status: 'ok',
+      summary: { references: { checked: 1, correct: 0, minor: 0, major: 0, skipped: 0, accepted_practice: 1 }, claims: {} },
+      references: [{
+        id: 'ref-cjeu',
+        title: 'Commission v Example',
+        status: 'ACCEPTED_PRACTICE',
+        discrepancies: ['pages: I-00000'],
+      }],
+      claims: [],
+    });
+    assert.match(accepted, /Elfogadott hivatkozási gyakorlat \(EBHT\/ECR 00000 helyőrző\)/);
+    assert.match(accepted, /status-accepted/);
+    assert.doesNotMatch(accepted, /status-major/);
+    const acceptedEn = citationCheckerSection('en', {
+      status: 'ok',
+      summary: { references: { checked: 1, accepted_practice: 1 }, claims: {} },
+      references: [{ id: 'ref-cjeu', title: 'Commission v Example', status: 'ACCEPTED_PRACTICE' }],
+      claims: [],
+    });
+    assert.match(acceptedEn, /Accepted citation practice \(ECR 00000 placeholder\)/);
   });
 
   it('renders the public and submit analysis-visibility notices in Hungarian and English', () => {
