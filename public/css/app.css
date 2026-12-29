@@ -514,6 +514,10 @@ button.primary:hover, .button:hover { background: var(--color-accent-hover); }
   border-color: #8b1e1e;
 }
 
+.status-accepted {
+  color: var(--color-muted);
+}
+
 .citation-checker {
   padding-block: var(--space-300);
   border-bottom: 0.0625rem solid var(--color-line);

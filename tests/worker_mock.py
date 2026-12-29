@@ -135,6 +135,9 @@ class WorkerMockTests(unittest.TestCase):
         self.assertIn("Keep JSON keys in English", prompt)
         self.assertIn("checked, unchecked, problem, verified, invalid, retracted", prompt)
         self.assertIn("Keep exact paper titles, DOIs, ECLIs, URLs, and quoted reference strings verbatim", prompt)
+        self.assertIn("ECR/EBHT/EBHR", prompt)
+        self.assertIn("I-00000", prompt)
+        self.assertIn("do not lower the citation-accuracy score", prompt)
         self.assertNotIn("Write findings in English", prompt)
         self.assertIn("Example English paper", prompt)
 
@@ -835,6 +838,9 @@ class WorkerMockTests(unittest.TestCase):
             printed = args[args.index("--print") + 1]
             self.assertIn("Steps 0-3", printed)
             self.assertIn("Skip Step 4", printed)
+            self.assertIn("ECR/EBHT/EBHR", printed)
+            self.assertIn("I-00000", printed)
+            self.assertIn("00000", printed)
             self.assertIn(os.path.join(home, ".local", "bin"), seen["env"]["PATH"].split(os.pathsep))
         finally:
             if previous_home is None:
@@ -896,6 +902,206 @@ class WorkerMockTests(unittest.TestCase):
         )
         self.assertEqual(findings["summary_hu"], "Magyar összefoglaló")
         self.assertEqual(findings["summary_en"], "English summary")
+
+    def test_ecr_placeholder_detection_matches_zeros_and_rejects_real_pages(self):
+        positives = [
+            "[2009] ECR I-00000",
+            "EBHT I-00000",
+            "EBHR I-00000",
+            "ECR II-0000",
+            "p. I-00000",
+            "Case C-123/09, Example, [2009] ECR I-00000",
+        ]
+        for text in positives:
+            self.assertTrue(worker.has_ecr_placeholder(text), text)
+        negatives = [
+            "[2009] ECR I-12345",
+            "EBHT I-12345",
+            "ECR II-1234",
+            "p. I-12345",
+            "Case C-123/09, Example, [2009] ECR I-4155",
+        ]
+        for text in negatives:
+            self.assertFalse(worker.has_ecr_placeholder(text), text)
+
+    def test_citation_checker_downgrades_ecr_placeholder_and_unindexed_cjeu_cases(self):
+        extraction = {
+            "references": [
+                {
+                    "id": "ref-cjeu",
+                    "title": "Commission v Example",
+                    "authors": "Court of Justice",
+                    "year": 2009,
+                    "journal": "ECR",
+                    "volume": "I",
+                    "pages": "I-00000",
+                    "doi": "",
+                    "raw_citation": "Case C-123/09, Commission v Example, [2009] ECR I-00000",
+                },
+                {
+                    "id": "ref-real",
+                    "title": "Invented citation",
+                    "authors": "Nobody",
+                    "year": 2021,
+                    "journal": "JMLR",
+                    "pages": "I-12345",
+                    "doi": "",
+                },
+            ]
+        }
+        verification = [
+            {
+                "ref_id": "ref-cjeu",
+                "status": "MAJOR_INCONSISTENCY",
+                "matched_source": None,
+                "discrepancies": [{"field": "pages", "cited": "I-00000", "found": ""}],
+                "openalex_id": None,
+                "crossref_doi": None,
+                "source_urls": [],
+            },
+            {
+                "ref_id": "ref-real",
+                "status": "MAJOR_INCONSISTENCY",
+                "matched_source": None,
+                "discrepancies": [{"field": "title", "cited": "Invented citation", "found": ""}],
+                "openalex_id": None,
+                "crossref_doi": None,
+                "source_urls": [],
+            },
+        ]
+        result = worker.normalize_citation_checker(extraction, verification, None)
+        by_id = {item["id"]: item for item in result["references"]}
+        self.assertEqual(by_id["ref-cjeu"]["status"], "ACCEPTED_PRACTICE")
+        self.assertEqual(by_id["ref-real"]["status"], "MAJOR_INCONSISTENCY")
+        self.assertEqual(result["summary"]["references"]["major"], 1)
+        self.assertEqual(result["summary"]["references"]["accepted_practice"], 1)
+        prompt = worker.citation_checker_prompt_block(result)
+        self.assertIn("accepted_practice=1", prompt)
+        self.assertIn("Accepted citation practice, not errors:", prompt)
+        self.assertNotIn("ref-cjeu: MAJOR_INCONSISTENCY", prompt)
+        self.assertIn("MAJOR_INCONSISTENCY", prompt)
+
+        unindexed = worker.normalize_citation_checker(
+            {
+                "references": [{
+                    "id": "ref-ecli",
+                    "title": "Example judgment",
+                    "journal": "",
+                    "pages": "",
+                    "raw_citation": "Case C-41/90, Höfner, ECLI:EU:C:1991:161",
+                }]
+            },
+            [{
+                "ref_id": "ref-ecli",
+                "status": "MINOR_INCONSISTENCY",
+                "discrepancies": ["not found in Crossref or OpenAlex"],
+                "openalex_id": None,
+                "crossref_doi": None,
+            }],
+            None,
+        )
+        self.assertEqual(unindexed["references"][0]["status"], "ACCEPTED_PRACTICE")
+        self.assertEqual(unindexed["summary"]["references"]["minor"], 0)
+
+        titled = worker.normalize_citation_checker(
+            {
+                "references": [{
+                    "id": "ref-wrong",
+                    "title": "Wrong case title",
+                    "raw_citation": "Case C-41/90, Wrong case title, [1991] ECR I-00000",
+                }]
+            },
+            [{
+                "ref_id": "ref-wrong",
+                "status": "MAJOR_INCONSISTENCY",
+                "discrepancies": [{"field": "title", "cited": "Wrong case title", "found": "Höfner"}],
+                "openalex_id": "W9",
+                "crossref_doi": None,
+            }],
+            None,
+        )
+        self.assertEqual(titled["references"][0]["status"], "MAJOR_INCONSISTENCY")
+
+    def test_scoring_prompts_include_ecr_placeholder_rule_for_all_models(self):
+        paper = {
+            "title": "Example English paper",
+            "authors_json": "[\"Example Author\"]",
+            "abstract": "Abstract",
+            "doi": None,
+        }
+        prompt = worker.build_prompt(paper, "English paper text about citations.", [], "pdf_reference_list")
+        self.assertIn(worker.ECR_PLACEHOLDER_RULE, prompt)
+        self.assertIn(worker.ECR_PLACEHOLDER_RULE, worker.SYSTEM_RULES)
+        checker_prompt = worker.citation_checker_prompt("/tmp/artifact")
+        self.assertIn(worker.ECR_PLACEHOLDER_RULE, checker_prompt)
+
+    def test_regenerate_public_summary_translates_english_and_keeps_scores_untouched(self):
+        stored = {
+            "summary": "The citations are mostly accurate.",
+            "summary_hu": "The citations are mostly accurate.",
+            "summary_en": "The citations are mostly accurate.",
+            "citation_accuracy": 8,
+            "originality": 7,
+            "methodology": 8,
+        }
+        calls = []
+
+        def fake_raw(spec, prompt):
+            calls.append((spec, prompt))
+            self.assertIn("Do not score the paper", prompt)
+            self.assertNotIn("citation_accuracy", prompt)
+            if spec.startswith("antigravity:"):
+                raise RuntimeError("helium unavailable")
+            return {
+                "summary_hu": "A hivatkozások többnyire pontosak.",
+                "summary_en": "The citations are mostly accurate.",
+            }
+
+        posted = {}
+
+        class FakeSite:
+            def _json(self, path, method="GET", payload=None):
+                if method == "GET":
+                    return {"papers": [{"id": 9, "public_id": "rabc", "findings": stored}]}
+                posted["path"] = path
+                posted["payload"] = payload
+                return {"ok": True}
+
+        with mock.patch.object(worker, "call_raw_model_json", side_effect=fake_raw):
+            result = worker.regenerate_public_summary(FakeSite(), "rabc")
+        self.assertEqual(result["summary_hu"], "A hivatkozások többnyire pontosak.")
+        self.assertEqual(result["summary_en"], "The citations are mostly accurate.")
+        self.assertTrue(result["translated"])
+        self.assertEqual(posted["payload"], {
+            "summary_hu": "A hivatkozások többnyire pontosak.",
+            "summary_en": "The citations are mostly accurate.",
+        })
+        self.assertNotIn("citation_accuracy", posted["payload"])
+        self.assertEqual([item[0] for item in calls], [
+            "antigravity:gemini-helium-high",
+            "grok:grok-4.7",
+        ])
+
+    def test_regenerate_public_summary_skips_translation_when_languages_are_already_correct(self):
+        stored = {
+            "summary_hu": "A hivatkozások többnyire pontosak.",
+            "summary_en": "The citations are mostly accurate.",
+        }
+
+        class FakeSite:
+            def _json(self, path, method="GET", payload=None):
+                if method == "GET":
+                    return {"papers": [{"id": 9, "public_id": "rabc", "findings": stored}]}
+                self.payload = payload
+                return {"ok": True}
+
+        site = FakeSite()
+        with mock.patch.object(worker, "call_raw_model_json") as mocked:
+            result = worker.regenerate_public_summary(site, "rabc")
+        mocked.assert_not_called()
+        self.assertFalse(result["translated"])
+        self.assertEqual(result["summary_hu"], stored["summary_hu"])
+        self.assertEqual(result["summary_en"], stored["summary_en"])
 
 
 if __name__ == "__main__":

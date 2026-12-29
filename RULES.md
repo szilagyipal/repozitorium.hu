@@ -47,6 +47,7 @@ This repository is the main hub for the website. The rules and methods of the pr
 - If the AI models disagree substantially, a third model is asked. If they still disagree, the paper is referred to the project owner for review.
 - A difference of 3 or more points in any category between AI models is a substantial disagreement.
 - The scores of the AI models are combined with the median for each category. For two values, the median is the average of the two. The overall score remains the average of the three category scores.
+- An ECR, EBHT, or EBHR report citation with an all-zero page placeholder, such as `[2009] ECR I-00000`, `EBHT I-00000`, `EBHR I-00000`, `ECR II-0000`, or `p. I-00000`, is accepted practice for a Court of Justice, General Court, or Civil Service Tribunal judgment that was already available online before it received a Reports page number. Screening must not treat that placeholder as an inaccurate, incomplete, or fabricated citation, and must not lower the citation-accuracy score for it. The case should still be checked by case number, name, and date, for example `C-xxx/yy` or ECLI, where possible.
 
 ### After publication
 
