@@ -66,6 +66,7 @@ python3 screening/worker.py once
 python3 screening/worker.py jobs
 python3 screening/worker.py rechecks
 python3 screening/worker.py loop
+python3 screening/worker.py --regenerate-public-summary <paper_id>
 ```
 
 Run only one worker at a time. A second process exits if another run holds the lock.

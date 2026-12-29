@@ -19,7 +19,7 @@ function statusLabel(locale, status) {
   return t(locale, map[status] || status);
 }
 
-function layout({ locale, title, user, config, csrf, body, flash }) {
+function layout({ locale, title, user, config, csrf, body, flash, head }) {
   const preview = config.previewMode
     ? `<div class="preview-banner" role="status">${escapeHtml(t(locale, 'previewBanner'))} <a href="/preview/mailbox">${escapeHtml(t(locale, 'previewMailbox'))}</a></div>`
     : '';
@@ -40,6 +40,7 @@ function layout({ locale, title, user, config, csrf, body, flash }) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(title)} · ${escapeHtml(t(locale, 'siteName'))}</title>
   <link rel="stylesheet" href="/css/app.css">
+  ${head || ''}
 </head>
 <body>
   <a class="skip-link" href="#content">${escapeHtml(t(locale, 'skipToContent'))}</a>
@@ -210,8 +211,38 @@ function localizeCitationReason(locale, reason) {
 }
 
 function analysisVisibilityNotice(locale, kind) {
-  const key = kind === 'submit' ? 'analysisVisibilityNoticeSubmit' : 'analysisVisibilityNoticePublic';
+  const key =
+    kind === 'submit'
+      ? 'analysisVisibilityNoticeSubmit'
+      : kind === 'publicMade'
+        ? 'analysisVisibilityNoticePublicMade'
+        : 'analysisVisibilityNoticePublic';
   return `<aside class="notice" role="note"><p>${escapeHtml(t(locale, key))}</p></aside>`;
+}
+
+function processDiagram(locale) {
+  const steps = [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+    n,
+    title: t(locale, `processStep${n}Title`),
+    text: t(locale, `processStep${n}Text`),
+  }));
+  const items = steps
+    .map(
+      (step, index) => `<li class="process-step">
+        <span class="process-index" aria-hidden="true">${step.n}</span>
+        <div>
+          <h3>${escapeHtml(step.title)}</h3>
+          <p>${escapeHtml(step.text)}</p>
+        </div>
+        ${index < steps.length - 1 ? '<span class="process-rule" aria-hidden="true"></span>' : ''}
+      </li>`
+    )
+    .join('');
+  return `<section class="process" aria-labelledby="process-title">
+    <h2 id="process-title">${escapeHtml(t(locale, 'processTitle'))}</h2>
+    <p class="meta">${escapeHtml(t(locale, 'processLead'))}</p>
+    <ol class="process-list">${items}</ol>
+  </section>`;
 }
 
 function citationItem(locale, citation, index) {
@@ -344,7 +375,7 @@ function citationCheckerFromRuns(runs) {
   return null;
 }
 
-function citationCheckerSection(locale, citationChecker) {
+function citationCheckerSection(locale, citationChecker, options = {}) {
   if (!citationChecker || typeof citationChecker !== 'object') return '';
   const status = String(citationChecker.status || '').trim().toLowerCase();
   if (!status || status === 'skipped') return '';
@@ -410,7 +441,7 @@ function citationCheckerSection(locale, citationChecker) {
     .join('');
   return `<section class="citation-checker">
     <h3>${escapeHtml(t(locale, 'citationCheckerTitle'))}</h3>
-    <p class="meta">${escapeHtml(t(locale, 'citationCheckerNote'))}</p>
+    <p class="meta">${escapeHtml(t(locale, options.publicView ? 'citationCheckerNotePublic' : 'citationCheckerNote'))}</p>
     <dl class="citation-checker-metrics">
       <div><dt>${escapeHtml(t(locale, 'citationCheckerRefsChecked'))}</dt><dd>${escapeHtml(refs.checked || 0)}</dd></div>
       <div><dt>${escapeHtml(t(locale, 'citationCheckerStatusCorrect'))}</dt><dd>${escapeHtml(refs.correct || 0)}</dd></div>
@@ -435,13 +466,15 @@ function citationCheckerSection(locale, citationChecker) {
   </section>`;
 }
 
-function detailedAnalysis(locale, runs, citationChecker) {
+function detailedAnalysis(locale, runs, citationChecker, options = {}) {
   const checker = citationChecker || citationCheckerFromRuns(runs);
-  const checkerHtml = citationCheckerSection(locale, checker);
+  const checkerHtml = citationCheckerSection(locale, checker, options);
   if ((!runs || !runs.length) && !checkerHtml) return '';
+  const titleKey = options.publicView ? 'detailedAnalysisTitlePublic' : 'detailedAnalysisTitle';
+  const noteKey = options.publicView ? 'detailedAnalysisNotePublic' : 'detailedAnalysisNote';
   return `<section class="author-analysis">
-    <h2>${escapeHtml(t(locale, 'detailedAnalysisTitle'))}</h2>
-    <p class="meta">${escapeHtml(t(locale, 'detailedAnalysisNote'))}</p>
+    <h2>${escapeHtml(t(locale, titleKey))}</h2>
+    <p class="meta">${escapeHtml(t(locale, noteKey))}</p>
     ${checkerHtml}
     ${(runs || []).map((run) => modelAnalysis(locale, run)).join('')}
   </section>`;
@@ -457,6 +490,7 @@ module.exports = {
   parseFindings,
   detailedAnalysis,
   analysisVisibilityNotice,
+  processDiagram,
   localizeCitationReason,
   citationCheckerSection,
   citationCheckerFromRuns,

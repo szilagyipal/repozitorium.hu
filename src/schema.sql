@@ -65,6 +65,13 @@ CREATE TABLE IF NOT EXISTS papers (
   published_at DATETIME NULL,
   withdrawn_at DATETIME NULL,
   deleted_at DATETIME NULL,
+  openalex_declaration TINYINT(1) NOT NULL DEFAULT 0,
+  openalex_declaration_at DATETIME NULL,
+  openalex_declaration_version VARCHAR(64) NOT NULL DEFAULT '',
+  openalex_declaration_text TEXT NULL,
+  openalex_id VARCHAR(64) NOT NULL DEFAULT '',
+  analysis_public TINYINT(1) NOT NULL DEFAULT 0,
+  analysis_public_at DATETIME NULL,
   created_at DATETIME NOT NULL,
   updated_at DATETIME NOT NULL,
   UNIQUE KEY papers_public_id_unique (public_id),
@@ -88,6 +95,9 @@ CREATE TABLE IF NOT EXISTS consent_records (
   consent_publication_after_confirm TINYINT(1) NOT NULL,
   consent_ai_training TINYINT(1) NOT NULL,
   consent_recheck TINYINT(1) NOT NULL DEFAULT 0,
+  consent_openalex TINYINT(1) NOT NULL DEFAULT 0,
+  openalex_declaration_version VARCHAR(64) NOT NULL DEFAULT '',
+  openalex_declaration_text TEXT NULL,
   coauthors_agreed TINYINT(1) NOT NULL,
   locale CHAR(2) NOT NULL,
   accepted_text MEDIUMTEXT NULL,
@@ -173,6 +183,18 @@ CREATE TABLE IF NOT EXISTS rechecks (
   KEY rechecks_paper_id (paper_id),
   KEY rechecks_due_at (due_at),
   CONSTRAINT rechecks_paper_fk FOREIGN KEY (paper_id) REFERENCES papers (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS oai_records (
+  public_id VARCHAR(32) NOT NULL PRIMARY KEY,
+  identifier VARCHAR(128) NOT NULL,
+  datestamp DATETIME NOT NULL,
+  status VARCHAR(16) NOT NULL,
+  set_spec VARCHAR(128) NOT NULL DEFAULT '',
+  metadata_json JSON NOT NULL,
+  UNIQUE KEY oai_records_identifier_unique (identifier),
+  KEY oai_records_datestamp (datestamp),
+  KEY oai_records_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS withdrawal_notices (

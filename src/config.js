@@ -111,6 +111,14 @@ function loadConfig() {
     recheckIntervalMonths: 3,
     controllerName: 'DENTAL-PANNONIA Zrt.',
     privacyContact: 'repozitorium@jovogazdasag.eu',
+    openalex: {
+      apiKey: process.env.OPENALEX_API_KEY || '',
+      mailto: process.env.OPENALEX_MAILTO || process.env.USER_EMAIL || 'repozitorium@jovogazdasag.eu',
+    },
+    oai: {
+      repositoryName: 'repozitorium.hu',
+      adminEmail: 'repozitorium@jovogazdasag.eu',
+    },
   };
 }
 

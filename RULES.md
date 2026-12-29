@@ -27,7 +27,7 @@ This repository is the main hub for the website. The rules and methods of the pr
   - use of uploaded papers by AI providers to train their models;
   - regular three-month re-screening of the paper as new LLMs or other artificial intelligence and superintelligence models become available, in addition to rechecks for retractions, corrections, and later plagiarism.
 - A paper and its screening results become public only after the author has reviewed the private results and confirmed publication.
-- After publication, the scores are public. The detailed AI-generated analysis remains available only to the author.
+- After publication, the scores are public. The detailed AI-generated analysis remains available only to the author unless the author chooses to make it public.
 - Authors are told that a Creative Commons Attribution 4.0 (CC BY 4.0) licence cannot be revoked for copies that readers have already downloaded.
 
 ### Licence and identifiers

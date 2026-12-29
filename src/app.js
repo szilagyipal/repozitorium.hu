@@ -22,7 +22,7 @@ const { readLegal, renderMarkdown, escapeHtml } = require('./legal');
 const { createMailer } = require('./mail');
 const { runRetentionCleanup, startRetentionSchedule } = require('./retention');
 const { createStorage } = require('./storage');
-const { suggestedCitation, bibtex, ris, endnote, authorList, formatDate } = require('./citations');
+const { suggestedCitation, bibtex, ris, endnote, authorList, formatDate, citationMetaTags } = require('./citations');
 const {
   assertScore,
   combineScores,
@@ -31,11 +31,15 @@ const {
   citationCheckerFromRuns,
   citationCheckerFromResult,
 } = require('./screening');
-const { layout, paperList, scoreTable, statusLabel, detailedAnalysis, analysisVisibilityNotice } = require('./html');
+const { layout, paperList, scoreTable, statusLabel, detailedAnalysis, analysisVisibilityNotice, processDiagram } = require('./html');
 const { anchor, linkifyEscaped } = require('./links');
 const { createSafeFetcher, SafeFetchError } = require('./safe-fetch');
 const { discoverPublications, materializeCandidate, optionalHttpUrl, safeHttpUrl } = require('./import-publications');
 const { persistConsentRecord } = require('./consent-archive');
+const { declarationRecord } = require('./openalex-declaration');
+const { storeOpenAlexMatch } = require('./openalex-match');
+const { handleOai, upsertPublishedRecord, markDeletedIfPresent } = require('./oai-pmh');
+const { pickPublicSummary, parseFindings } = require('./public-summary');
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -140,7 +144,7 @@ async function createApp(options = {}) {
     }
   });
 
-  function page(req, res, title, body) {
+  function page(req, res, title, body, head) {
     res.type('html').send(
       layout({
         locale: req.locale,
@@ -150,6 +154,7 @@ async function createApp(options = {}) {
         csrf: req.session ? req.session.csrf_token : '',
         body,
         flash: req.flash,
+        head,
       })
     );
   }
@@ -260,11 +265,28 @@ async function createApp(options = {}) {
 
   async function loadPublicScores(paperId) {
     const rows = await query(
-      `SELECT citation_accuracy, originality, methodology, overall
+      `SELECT citation_accuracy, originality, methodology, overall, findings_json
        FROM screening_results WHERE paper_id = :id`,
       { id: paperId }
     );
     return rows[0] || null;
+  }
+
+  async function loadLatestRuns(paperId) {
+    const jobRows = await query(`SELECT * FROM screening_jobs WHERE paper_id = :id ORDER BY id DESC`, { id: paperId });
+    const job = jobRows[0];
+    if (!job) return [];
+    return query(
+      `SELECT model_name, citation_accuracy, originality, methodology, findings_json
+       FROM screening_model_runs WHERE job_id = :id ORDER BY id`,
+      { id: job.id }
+    );
+  }
+
+  function openalexHref(openalexId) {
+    const id = String(openalexId || '').replace(/^https?:\/\/openalex.org\//i, '');
+    if (!/^W\d+$/i.test(id)) return '';
+    return `https://openalex.org/${id.toUpperCase()}`;
   }
 
   async function finalizeScreening(job, paper) {
@@ -357,6 +379,7 @@ async function createApp(options = {}) {
             `SELECT * FROM papers WHERE status = 'published' AND deleted_at IS NULL ORDER BY published_at DESC LIMIT 12`
           );
       const body = `
+        ${q ? '' : processDiagram(req.locale)}
         <h1 id="page-title">${escapeHtml(q ? t(req.locale, 'homeSearchResults') : t(req.locale, 'homeTitle'))}</h1>
         <search class="search-bar">
           <form method="get" action="/papers">
@@ -421,11 +444,15 @@ async function createApp(options = {}) {
         }));
       }
       const result = await loadPublicScores(paper.id);
+      const publicSummary = result ? pickPublicSummary(result.findings_json, req.locale) : '';
+      const analysisPublic = Boolean(paper.analysis_public);
+      const runs = analysisPublic ? await loadLatestRuns(paper.id) : [];
       const example = paper.is_example ? `<p class="meta">${escapeHtml(t(req.locale, 'exampleBadge'))}</p>` : '';
       const doiHref = paper.doi ? `https://doi.org/${paper.doi.replace(/^https?:\/\/doi.org\//, '')}` : '';
       const doi = paper.doi
         ? `<div><dt>${escapeHtml(t(req.locale, 'doiLabel'))}</dt><dd>${anchor(doiHref, paper.doi)}</dd></div>`
         : '';
+      const openalexLink = paper.openalex_declaration && paper.openalex_id ? openalexHref(paper.openalex_id) : '';
       const body = `
         <article class="paper-page">
           <div class="paper-main">
@@ -436,8 +463,20 @@ async function createApp(options = {}) {
             <p>${escapeHtml(paper.abstract)}</p>
             <p class="meta">${escapeHtml(t(req.locale, 'keywords'))}: ${escapeHtml(paper.keywords)}</p>
             <h2>${escapeHtml(t(req.locale, 'scoresTitle'))}</h2>
-            ${analysisVisibilityNotice(req.locale, 'public')}
+            ${analysisVisibilityNotice(req.locale, analysisPublic ? 'publicMade' : 'public')}
             ${scoreTable(req.locale, result)}
+            ${
+              publicSummary
+                ? `<h2>${escapeHtml(t(req.locale, 'publicSummaryTitle'))}</h2><p>${escapeHtml(publicSummary)}</p>`
+                : ''
+            }
+            ${
+              analysisPublic
+                ? detailedAnalysis(req.locale, runs, citationCheckerFromResult(result) || citationCheckerFromRuns(runs), {
+                    publicView: true,
+                  })
+                : ''
+            }
             <h2>${escapeHtml(t(req.locale, 'references'))}</h2>
             <p>${linkifyEscaped(escapeHtml(paper.references_text), config.appUrl)}</p>
           </div>
@@ -447,7 +486,7 @@ async function createApp(options = {}) {
               ${anchor(`/papers/${paper.public_id}/file`, t(req.locale, 'openPdf'), { className: 'button secondary', newTab: true })}
             </div>
             <h2>${escapeHtml(t(req.locale, 'suggestedCitation'))}</h2>
-            ${citationCopyHtml(req.locale, suggestedCitation(config, paper), 'suggested-citation')}
+            ${citationCopyHtml(req.locale, suggestedCitation(config, paper, req.locale), 'suggested-citation')}
             ${
               paper.source_citation
                 ? `<h2>${escapeHtml(t(req.locale, 'exactCitation'))}</h2>
@@ -466,10 +505,15 @@ async function createApp(options = {}) {
               <div><dt>${escapeHtml(t(req.locale, 'licenseLabel'))}</dt><dd>${anchor('https://creativecommons.org/licenses/by/4.0/', t(req.locale, 'licenseLink'))}</dd></div>
               ${doi}
               ${sourceLinkHtml(req.locale, paper.source_url)}
+              ${
+                openalexLink
+                  ? `<div><dt>${escapeHtml(t(req.locale, 'openalexLink'))}</dt><dd>${anchor(openalexLink, openalexLink)}</dd></div>`
+                  : ''
+              }
             </dl>
           </aside>
         </article>`;
-      page(req, res, paper.title, body);
+      page(req, res, paper.title, body, citationMetaTags(config, paper));
     } catch (err) {
       next(err);
     }
@@ -851,6 +895,11 @@ async function createApp(options = {}) {
           <label class="check"><input type="checkbox" name="coauthors_agreed" value="1" required> ${escapeHtml(t(req.locale, 'coauthorsAck'))}</label>
           <p>${escapeHtml(t(req.locale, 'licenseNote'))}</p>
         </fieldset>
+        <fieldset>
+          <legend>${escapeHtml(t(req.locale, 'openalexSection'))}</legend>
+          <p class="hint">${escapeHtml(t(req.locale, 'consentOpenalexOptional'))}</p>
+          <label class="check"><input type="checkbox" name="consent_openalex" value="1"> ${escapeHtml(t(req.locale, 'consentOpenalex'))}</label>
+        </fieldset>
         <button class="primary" type="submit">${escapeHtml(t(req.locale, 'submitAction'))}</button>
       </form>`;
     page(req, res, t(req.locale, 'submitTitle'), body);
@@ -878,14 +927,17 @@ async function createApp(options = {}) {
         return res.redirect('/submit');
       }
       const authors = parseAuthors(req.body.authors);
+      const openalex = declarationRecord(req.locale, req.body.consent_openalex === '1');
       const storageKey = await storage.put('new_submissions', req.file.originalname || 'paper.pdf', req.file.buffer);
       const result = await query(
         `INSERT INTO papers
           (public_id, submitter_id, title, abstract, keywords, academic_field, paper_language, doi, publication_year, source_url, source_citation, authors_json,
-           references_text, status, storage_folder, storage_key, original_filename, mime_type, file_sha256, created_at, updated_at)
+           references_text, status, storage_folder, storage_key, original_filename, mime_type, file_sha256,
+           openalex_declaration, openalex_declaration_at, openalex_declaration_version, openalex_declaration_text, created_at, updated_at)
          VALUES
           (:public_id, :submitter, :title, :abstract, :keywords, :field, :language, :doi, :year, :source_url, :source_citation, :authors,
-           :refs, 'submitted', 'new_submissions', :storage_key, :filename, 'application/pdf', :sha, :now, :now)`,
+           :refs, 'submitted', 'new_submissions', :storage_key, :filename, 'application/pdf', :sha,
+           :openalex, :openalex_at, :openalex_version, :openalex_text, :now, :now)`,
         {
           public_id: publicId(),
           submitter: req.user.id,
@@ -903,6 +955,10 @@ async function createApp(options = {}) {
           storage_key: storageKey,
           filename: req.file.originalname || 'paper.pdf',
           sha: crypto.createHash('sha256').update(req.file.buffer).digest('hex'),
+          openalex: openalex.accepted ? 1 : 0,
+          openalex_at: openalex.accepted ? nowSql() : null,
+          openalex_version: openalex.accepted ? openalex.version : '',
+          openalex_text: openalex.accepted ? openalex.text : null,
           now: nowSql(),
         }
       );
@@ -926,6 +982,9 @@ async function createApp(options = {}) {
           consentPublication: true,
           consentTraining: true,
           consentRecheck: true,
+          consentOpenalex: openalex.accepted,
+          openalexDeclarationVersion: openalex.accepted ? openalex.version : '',
+          openalexDeclarationText: openalex.accepted ? openalex.text : '',
           coauthorsAgreed: true,
           locale: req.locale,
         },
@@ -1218,6 +1277,7 @@ async function createApp(options = {}) {
         setFlash(res, t(req.locale, 'fileRequired'));
         return res.redirect(`/account/papers/${paper.id}`);
       }
+      const openalex = declarationRecord(req.locale, req.body.consent_openalex === '1');
       await persistConsentRecord(
         config,
         mailer,
@@ -1237,15 +1297,26 @@ async function createApp(options = {}) {
           consentPublication: true,
           consentTraining: true,
           consentRecheck: true,
+          consentOpenalex: openalex.accepted,
+          openalexDeclarationVersion: openalex.accepted ? openalex.version : '',
+          openalexDeclarationText: openalex.accepted ? openalex.text : '',
           coauthorsAgreed: true,
           locale: req.locale,
         },
         { driveArchive }
       );
-      await query(`UPDATE papers SET status = 'submitted', updated_at = :now WHERE id = :id`, {
-        now: nowSql(),
-        id: paper.id,
-      });
+      await query(
+        `UPDATE papers SET status = 'submitted', openalex_declaration = :openalex, openalex_declaration_at = :openalex_at,
+         openalex_declaration_version = :openalex_version, openalex_declaration_text = :openalex_text, updated_at = :now WHERE id = :id`,
+        {
+          now: nowSql(),
+          id: paper.id,
+          openalex: openalex.accepted ? 1 : 0,
+          openalex_at: openalex.accepted ? nowSql() : null,
+          openalex_version: openalex.accepted ? openalex.version : '',
+          openalex_text: openalex.accepted ? openalex.text : null,
+        }
+      );
       await query(
         `INSERT INTO screening_jobs (paper_id, status, disagreement_threshold, score_combination, created_at)
          VALUES (:paper, 'queued', :threshold, :combination, :created)`,
@@ -1274,6 +1345,15 @@ async function createApp(options = {}) {
       const paper = rows[0];
       if (!paper || paper.deleted_at) return res.status(404).send(t(req.locale, 'notFound'));
       const result = await loadResult(paper.id);
+      const recheckRows = await query(
+        `SELECT outcome_json, completed_at FROM rechecks WHERE paper_id = :id AND completed_at IS NOT NULL ORDER BY id DESC LIMIT 1`,
+        { id: paper.id }
+      );
+      const latestRecheck = recheckRows[0]
+        ? typeof recheckRows[0].outcome_json === 'string'
+          ? JSON.parse(recheckRows[0].outcome_json || '{}')
+          : recheckRows[0].outcome_json || {}
+        : null;
       const jobRows = await query(`SELECT * FROM screening_jobs WHERE paper_id = :id ORDER BY id DESC`, { id: paper.id });
       const job = jobRows[0];
       const runs = job
@@ -1325,6 +1405,11 @@ async function createApp(options = {}) {
                 <label class="check"><input type="checkbox" name="coauthors_agreed" value="1" required> ${escapeHtml(t(req.locale, 'coauthorsAck'))}</label>
                 <p>${escapeHtml(t(req.locale, 'licenseNote'))}</p>
               </fieldset>
+              <fieldset>
+                <legend>${escapeHtml(t(req.locale, 'openalexSection'))}</legend>
+                <p class="hint">${escapeHtml(t(req.locale, 'consentOpenalexOptional'))}</p>
+                <label class="check"><input type="checkbox" name="consent_openalex" value="1"> ${escapeHtml(t(req.locale, 'consentOpenalex'))}</label>
+              </fieldset>
               <button class="primary" type="submit">${escapeHtml(t(req.locale, 'draftSubmit'))}</button>
             </form>`
           : '';
@@ -1357,7 +1442,32 @@ async function createApp(options = {}) {
           ${scoreTable(req.locale, result)}
           <h2>${escapeHtml(t(req.locale, 'modelRuns'))}</h2>
           <ul>${runs.map((run) => `<li>${escapeHtml(run.model_name)}: ${escapeHtml(run.citation_accuracy)} / ${escapeHtml(run.originality)} / ${escapeHtml(run.methodology)}</li>`).join('')}</ul>
-          ${detailedAnalysis(req.locale, runs, citationCheckerFromResult(result) || citationCheckerFromRuns(runs))}`
+          ${detailedAnalysis(req.locale, runs, citationCheckerFromResult(result) || citationCheckerFromRuns(runs))}
+          ${
+            latestRecheck
+              ? `<section class="author-analysis">
+            <h2>${escapeHtml(t(req.locale, 'recheckFindingsTitle'))}</h2>
+            <p>${escapeHtml(latestRecheck.summary || '')}</p>
+            ${
+              latestRecheck.paper && latestRecheck.paper.paperflags
+                ? `<p>${escapeHtml(t(req.locale, 'paperflagsPaper'))}: ${escapeHtml(
+                    latestRecheck.paper.paperflags.status || latestRecheck.paper.paperflags.publicationAction || ''
+                  )}</p>`
+                : ''
+            }
+            ${
+              Array.isArray(latestRecheck.cited_works_paperflags) && latestRecheck.cited_works_paperflags.length
+                ? `<ul>${latestRecheck.cited_works_paperflags
+                    .map(
+                      (item) =>
+                        `<li>${escapeHtml(item.doi || '')}: ${escapeHtml(item.status || item.publicationAction || '')}</li>`
+                    )
+                    .join('')}</ul>`
+                : ''
+            }
+          </section>`
+              : ''
+          }`
           }
           ${
             paper.status === 'awaiting_author'
@@ -1378,7 +1488,24 @@ async function createApp(options = {}) {
           }
           ${
             paper.status === 'published'
-              ? `<form method="post" action="/account/papers/${paper.id}/withdraw">
+              ? `<section>
+                  <h2>${escapeHtml(t(req.locale, 'openalexSection'))}</h2>
+                  <p>${escapeHtml(paper.openalex_declaration ? t(req.locale, 'consentOpenalex') : t(req.locale, 'consentOpenalexOptional'))}</p>
+                  <form method="post" action="/account/papers/${paper.id}/openalex">
+                    <input type="hidden" name="_csrf" value="${escapeHtml(req.session.csrf_token)}">
+                    <input type="hidden" name="consent_openalex" value="${paper.openalex_declaration ? '0' : '1'}">
+                    <button class="primary" type="submit">${escapeHtml(
+                      t(req.locale, paper.openalex_declaration ? 'openalexToggleOff' : 'openalexToggleOn')
+                    )}</button>
+                  </form>
+                </section>
+                <section>
+                  <h2>${escapeHtml(t(req.locale, paper.analysis_public ? 'hideAnalysis' : 'publishAnalysis'))}</h2>
+                  <p><a href="/account/papers/${paper.id}/analysis-public?action=${paper.analysis_public ? 'hide' : 'publish'}">${escapeHtml(
+                    t(req.locale, paper.analysis_public ? 'hideAnalysis' : 'publishAnalysis')
+                  )}</a></p>
+                </section>
+                <form method="post" action="/account/papers/${paper.id}/withdraw">
                   <input type="hidden" name="_csrf" value="${escapeHtml(req.session.csrf_token)}">
                   <button class="primary" type="submit">${escapeHtml(t(req.locale, 'withdrawPaper'))}</button>
                 </form>`
@@ -1410,6 +1537,12 @@ async function createApp(options = {}) {
         `INSERT INTO rechecks (paper_id, due_at, created_at) VALUES (:paper, :due, :created)`,
         { paper: paper.id, due: addMonthsSql(config.recheckIntervalMonths), created: nowSql() }
       );
+      const published = (await query(`SELECT * FROM papers WHERE id = :id`, { id: paper.id }))[0];
+      if (published && published.openalex_declaration) {
+        await storeOpenAlexMatch(fetcher, config, published);
+        const refreshed = (await query(`SELECT * FROM papers WHERE id = :id`, { id: paper.id }))[0];
+        await upsertPublishedRecord(config, refreshed);
+      }
       setFlash(res, t(req.locale, 'publishedOk'));
       res.redirect(`/papers/${paper.public_id}`);
     } catch (err) {
@@ -1451,6 +1584,7 @@ async function createApp(options = {}) {
         withdrawn: nowSql(),
       }
     );
+    await markDeletedIfPresent(paper.public_id);
     await removePaperRecord(paper);
   }
 
@@ -1757,13 +1891,195 @@ async function createApp(options = {}) {
       if (paper && paper.submitter_id) {
         const users = await query(`SELECT email FROM users WHERE id = :id AND deleted_at IS NULL`, { id: paper.submitter_id });
         if (users[0]) {
+          const outcome = req.body || {};
+          const summary = outcome.summary ? `\n${outcome.summary}\n` : '';
+          const flags = Array.isArray(outcome.flags) && outcome.flags.length ? `\nFlags: ${outcome.flags.join(', ')}\n` : '';
           await mailer.send({
             to: users[0].email,
             subject: 'repozitorium.hu recheck / újraellenőrzés',
-            text: `The three-month recheck for "${paper.title}" is complete.\nA(z) "${paper.title}" háromhavi újraellenőrzése elkészült.\n`,
+            text: `The three-month recheck for "${paper.title}" is complete.${summary}${flags}A(z) "${paper.title}" háromhavi újraellenőrzése elkészült.\n`,
           });
         }
       }
+      if (paper && paper.openalex_declaration) {
+        await storeOpenAlexMatch(fetcher, config, paper);
+        const refreshed = (await query(`SELECT * FROM papers WHERE id = :id`, { id: paper.id }))[0];
+        if (refreshed) await upsertPublishedRecord(config, refreshed);
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/oai', async (req, res, next) => {
+    try {
+      const xml = await handleOai(config, req.query);
+      res.type('text/xml').send(xml);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/account/papers/:id/analysis-public', async (req, res, next) => {
+    try {
+      if (!requireUser(req, res)) return;
+      const rows = await query(`SELECT * FROM papers WHERE id = :id AND submitter_id = :user`, {
+        id: req.params.id,
+        user: req.user.id,
+      });
+      const paper = rows[0];
+      if (!paper || paper.status !== 'published') return res.status(404).send(t(req.locale, 'notFound'));
+      const action = req.query.action === 'hide' ? 'hide' : 'publish';
+      const body = `
+        <h1>${escapeHtml(t(req.locale, action === 'hide' ? 'hideAnalysisConfirmTitle' : 'publishAnalysisConfirmTitle'))}</h1>
+        <p>${escapeHtml(t(req.locale, action === 'hide' ? 'hideAnalysisConfirm' : 'publishAnalysisConfirm'))}</p>
+        <form class="stack" method="post" action="/account/papers/${paper.id}/analysis-public">
+          <input type="hidden" name="_csrf" value="${escapeHtml(req.session.csrf_token)}">
+          <input type="hidden" name="analysis_public" value="${action === 'hide' ? '0' : '1'}">
+          <button class="primary" type="submit">${escapeHtml(
+            t(req.locale, action === 'hide' ? 'confirmHideAnalysis' : 'confirmPublishAnalysis')
+          )}</button>
+          <p><a href="/account/papers/${paper.id}">${escapeHtml(t(req.locale, 'cancel'))}</a></p>
+        </form>`;
+      page(req, res, t(req.locale, action === 'hide' ? 'hideAnalysisConfirmTitle' : 'publishAnalysisConfirmTitle'), body);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/account/papers/:id/analysis-public', async (req, res, next) => {
+    try {
+      if (!requireUser(req, res) || !requireCsrf(req, res)) return;
+      const rows = await query(`SELECT * FROM papers WHERE id = :id AND submitter_id = :user`, {
+        id: req.params.id,
+        user: req.user.id,
+      });
+      const paper = rows[0];
+      if (!paper || paper.status !== 'published') return res.status(404).send(t(req.locale, 'notFound'));
+      const makePublic = req.body.analysis_public === '1';
+      await query(
+        `UPDATE papers SET analysis_public = :flag, analysis_public_at = :at, updated_at = :now WHERE id = :id`,
+        { flag: makePublic ? 1 : 0, at: makePublic ? nowSql() : null, now: nowSql(), id: paper.id }
+      );
+      await audit(`user:${req.user.id}`, makePublic ? 'analysis_public' : 'analysis_hidden', { paperId: paper.id });
+      setFlash(res, t(req.locale, makePublic ? 'analysisPublishedOk' : 'analysisHiddenOk'));
+      res.redirect(`/account/papers/${paper.id}`);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/account/papers/:id/openalex', async (req, res, next) => {
+    try {
+      if (!requireUser(req, res) || !requireCsrf(req, res)) return;
+      const rows = await query(`SELECT * FROM papers WHERE id = :id AND submitter_id = :user`, {
+        id: req.params.id,
+        user: req.user.id,
+      });
+      const paper = rows[0];
+      if (!paper || paper.deleted_at) return res.status(404).send(t(req.locale, 'notFound'));
+      const openalex = declarationRecord(req.locale, req.body.consent_openalex === '1');
+      await query(
+        `UPDATE papers SET openalex_declaration = :flag, openalex_declaration_at = :at,
+         openalex_declaration_version = :version, openalex_declaration_text = :text, updated_at = :now WHERE id = :id`,
+        {
+          flag: openalex.accepted ? 1 : 0,
+          at: openalex.accepted ? nowSql() : null,
+          version: openalex.accepted ? openalex.version : '',
+          text: openalex.accepted ? openalex.text : null,
+          now: nowSql(),
+          id: paper.id,
+        }
+      );
+      await persistConsentRecord(
+        config,
+        mailer,
+        {
+          recordType: 'openalex',
+          userId: req.user.id,
+          userName: req.user.display_name,
+          userEmail: req.user.email,
+          paperId: paper.id,
+          paperTitle: paper.title,
+          paperPublicId: paper.public_id,
+          privacyNoticeVersion: config.legal.privacyNoticeVersion,
+          privacyNoticeDate: config.legal.privacyNoticeDate,
+          consentVersion: openalex.version,
+          acknowledgedPrivacy: true,
+          consentScreening: false,
+          consentPublication: false,
+          consentTraining: false,
+          consentRecheck: false,
+          consentOpenalex: openalex.accepted,
+          openalexDeclarationVersion: openalex.version,
+          openalexDeclarationText: openalex.text,
+          coauthorsAgreed: false,
+          locale: req.locale,
+        },
+        { driveArchive }
+      );
+      const refreshed = (await query(`SELECT * FROM papers WHERE id = :id`, { id: paper.id }))[0];
+      if (refreshed.status === 'published') {
+        if (openalex.accepted) {
+          await storeOpenAlexMatch(fetcher, config, refreshed);
+          const matched = (await query(`SELECT * FROM papers WHERE id = :id`, { id: paper.id }))[0];
+          await upsertPublishedRecord(config, matched);
+        } else {
+          await markDeletedIfPresent(paper.public_id);
+        }
+      }
+      await audit(`user:${req.user.id}`, openalex.accepted ? 'openalex_declaration' : 'openalex_withdrawn', {
+        paperId: paper.id,
+      });
+      setFlash(res, t(req.locale, 'openalexSaved'));
+      res.redirect(`/account/papers/${paper.id}`);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/screening/public-summaries', async (req, res, next) => {
+    try {
+      if (!requireScreeningAuth(req, res)) return;
+      const paperId = req.query.paper_id ? String(req.query.paper_id) : '';
+      const rows = paperId
+        ? await query(
+            `SELECT p.id, p.public_id, p.title, r.findings_json
+             FROM papers p JOIN screening_results r ON r.paper_id = p.id
+             WHERE p.public_id = :id OR p.id = :num`,
+            { id: paperId, num: Number(paperId) || 0 }
+          )
+        : await query(
+            `SELECT p.id, p.public_id, p.title, r.findings_json
+             FROM papers p JOIN screening_results r ON r.paper_id = p.id
+             WHERE p.deleted_at IS NULL`
+          );
+      res.json({
+        papers: rows.map((row) => ({
+          id: row.id,
+          public_id: row.public_id,
+          title: row.title,
+          findings: parseFindings(row.findings_json),
+        })),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/screening/public-summaries/:id', async (req, res, next) => {
+    try {
+      if (!requireScreeningAuth(req, res)) return;
+      const rows = await query(`SELECT * FROM screening_results WHERE paper_id = :id`, { id: req.params.id });
+      if (!rows[0]) return res.status(404).json({ error: 'not_found' });
+      const findings = parseFindings(rows[0].findings_json);
+      if (req.body.summary_hu) findings.summary_hu = String(req.body.summary_hu);
+      if (req.body.summary_en) findings.summary_en = String(req.body.summary_en);
+      await query(`UPDATE screening_results SET findings_json = :findings WHERE paper_id = :id`, {
+        findings: JSON.stringify(findings),
+        id: req.params.id,
+      });
       res.json({ ok: true });
     } catch (err) {
       next(err);

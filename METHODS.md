@@ -55,7 +55,7 @@ The worker stores only metadata about cited works in the submitted findings. It 
 Every three months after publication, the worker can process due rechecks:
 
 1. Download the published PDF.
-2. Check the paper and its cited works in OpenAlex and Crossref for retractions and corrections.
+2. Check the paper and its cited works in OpenAlex and Crossref for retractions and corrections, and look up the same DOIs in Paper Flags when a DOI is known.
 3. Search OpenAlex for later works with a near-identical title.
 4. Post the outcome. The website schedules the next recheck and notifies the author.
 

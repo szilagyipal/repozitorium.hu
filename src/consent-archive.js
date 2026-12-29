@@ -34,6 +34,11 @@ function checkboxSummary(locale, record) {
       ? 'The user acknowledged the privacy notice at registration.'
       : 'A felhasználó a regisztrációkor tudomásul vette az adatkezelési tájékoztatót.';
   }
+  if (record.recordType === 'openalex') {
+    return locale === 'en'
+      ? `OpenAlex and scholarly index declaration: ${record.consentOpenalex ? 'yes' : 'no'}`
+      : `OpenAlex és tudományos index nyilatkozat: ${record.consentOpenalex ? 'igen' : 'nem'}`;
+  }
   const lines =
     locale === 'en'
       ? [
@@ -42,6 +47,7 @@ function checkboxSummary(locale, record) {
           `Publication after confirmation: ${record.consentPublication ? 'yes' : 'no'}`,
           `AI training consent: ${record.consentTraining ? 'yes' : 'no'}`,
           `Three-month re-screening consent: ${record.consentRecheck ? 'yes' : 'no'}`,
+          `OpenAlex and scholarly index declaration: ${record.consentOpenalex ? 'yes' : 'no'}`,
           `Co-authors agreed: ${record.coauthorsAgreed ? 'yes' : 'no'}`,
         ]
       : [
@@ -50,6 +56,7 @@ function checkboxSummary(locale, record) {
           `Közzététel a megerősítés után: ${record.consentPublication ? 'igen' : 'nem'}`,
           `AI-tanítási hozzájárulás: ${record.consentTraining ? 'igen' : 'nem'}`,
           `Háromhavi újravizsgálati hozzájárulás: ${record.consentRecheck ? 'igen' : 'nem'}`,
+          `OpenAlex és tudományos index nyilatkozat: ${record.consentOpenalex ? 'igen' : 'nem'}`,
           `Társszerzők hozzájárultak: ${record.coauthorsAgreed ? 'igen' : 'nem'}`,
         ];
   return lines.join('\n');
@@ -72,9 +79,13 @@ function buildRecordFiles(config, record, now = new Date()) {
       ? record.locale === 'en'
         ? 'Registration privacy acknowledgement'
         : 'Regisztrációs adatvédelmi tudomásulvétel'
-      : record.locale === 'en'
-        ? 'Per-paper submission declaration'
-        : 'Tanulmányonkénti beküldési nyilatkozat';
+      : record.recordType === 'openalex'
+        ? record.locale === 'en'
+          ? 'OpenAlex and scholarly index declaration'
+          : 'OpenAlex és tudományos index nyilatkozat'
+        : record.locale === 'en'
+          ? 'Per-paper submission declaration'
+          : 'Tanulmányonkénti beküldési nyilatkozat';
   const markdown = [
     `# ${title}`,
     '',
@@ -87,11 +98,15 @@ function buildRecordFiles(config, record, now = new Date()) {
     `- Consent version: ${record.consentVersion}`,
     record.paperTitle ? `- Paper title: ${record.paperTitle}` : '',
     record.paperPublicId ? `- Paper ID: ${record.paperPublicId}` : '',
+    record.openalexDeclarationVersion ? `- OpenAlex declaration version: ${record.openalexDeclarationVersion}` : '',
     '',
     '## Accepted statements',
     '',
     summary,
     '',
+    record.openalexDeclarationText ? '## OpenAlex declaration text' : '',
+    record.openalexDeclarationText || '',
+    record.openalexDeclarationText ? '' : '',
     '## Full accepted text',
     '',
     acceptedText,
@@ -120,8 +135,11 @@ function buildRecordFiles(config, record, now = new Date()) {
       consentPublication: Boolean(record.consentPublication),
       consentTraining: Boolean(record.consentTraining),
       consentRecheck: Boolean(record.consentRecheck),
+      consentOpenalex: Boolean(record.consentOpenalex),
       coauthorsAgreed: Boolean(record.coauthorsAgreed),
     },
+    openalexDeclarationVersion: record.openalexDeclarationVersion || '',
+    openalexDeclarationText: record.openalexDeclarationText || '',
     summary,
     acceptedText,
   };
@@ -138,9 +156,13 @@ function emailCopy(record, files, now = new Date()) {
       ? hu
         ? 'repozitorium.hu — a regisztrációs adatvédelmi nyilatkozat másolata'
         : 'repozitorium.hu — copy of your registration privacy acknowledgement'
-      : hu
-        ? 'repozitorium.hu — a beküldési nyilatkozat másolata'
-        : 'repozitorium.hu — copy of your submission declaration';
+      : record.recordType === 'openalex'
+        ? hu
+          ? 'repozitorium.hu — az OpenAlex-nyilatkozat másolata'
+          : 'repozitorium.hu — copy of your OpenAlex declaration'
+        : hu
+          ? 'repozitorium.hu — a beküldési nyilatkozat másolata'
+          : 'repozitorium.hu — copy of your submission declaration';
   const intro = hu
     ? 'Ez a levél a repozitorium.hu oldalon elfogadott nyilatkozat olvasható másolata. Őrizze meg.'
     : 'This message is a readable copy of the declaration you accepted on repozitorium.hu. Please keep it.';
@@ -188,10 +210,11 @@ async function persistConsentRecord(config, mailer, record, options = {}) {
     `INSERT INTO consent_records
       (user_id, paper_id, record_type, user_name, user_email, privacy_notice_version, privacy_notice_date,
        consent_version, acknowledged_privacy, consent_ai_screening, consent_publication_after_confirm,
-       consent_ai_training, consent_recheck, coauthors_agreed, locale, accepted_text, archive_basename, created_at)
+       consent_ai_training, consent_recheck, consent_openalex, openalex_declaration_version, openalex_declaration_text,
+       coauthors_agreed, locale, accepted_text, archive_basename, created_at)
      VALUES
       (:user, :paper, :type, :name, :email, :privacy, :privacyDate, :consent, :ack, :screening, :publication,
-       :training, :recheck, :coauthors, :locale, :text, :basename, :created)`,
+       :training, :recheck, :openalex, :openalexVersion, :openalexText, :coauthors, :locale, :text, :basename, :created)`,
     {
       user: record.userId,
       paper: record.paperId || null,
@@ -206,6 +229,9 @@ async function persistConsentRecord(config, mailer, record, options = {}) {
       publication: record.consentPublication ? 1 : 0,
       training: record.consentTraining ? 1 : 0,
       recheck: record.consentRecheck ? 1 : 0,
+      openalex: record.consentOpenalex ? 1 : 0,
+      openalexVersion: record.openalexDeclarationVersion || '',
+      openalexText: record.openalexDeclarationText || '',
       coauthors: record.coauthorsAgreed ? 1 : 0,
       locale: record.locale,
       text: files.acceptedText,

@@ -75,6 +75,16 @@ async function migrate() {
   await ensureColumn('papers', 'publication_year', "VARCHAR(16) NOT NULL DEFAULT ''");
   await ensureColumn('papers', 'source_url', 'VARCHAR(2048) NULL');
   await ensureColumn('papers', 'source_citation', 'TEXT NULL');
+  await ensureColumn('papers', 'openalex_declaration', 'TINYINT(1) NOT NULL DEFAULT 0');
+  await ensureColumn('papers', 'openalex_declaration_at', 'DATETIME NULL');
+  await ensureColumn('papers', 'openalex_declaration_version', "VARCHAR(64) NOT NULL DEFAULT ''");
+  await ensureColumn('papers', 'openalex_declaration_text', 'TEXT NULL');
+  await ensureColumn('papers', 'openalex_id', "VARCHAR(64) NOT NULL DEFAULT ''");
+  await ensureColumn('papers', 'analysis_public', 'TINYINT(1) NOT NULL DEFAULT 0');
+  await ensureColumn('papers', 'analysis_public_at', 'DATETIME NULL');
+  await ensureColumn('consent_records', 'consent_openalex', 'TINYINT(1) NOT NULL DEFAULT 0');
+  await ensureColumn('consent_records', 'openalex_declaration_version', "VARCHAR(64) NOT NULL DEFAULT ''");
+  await ensureColumn('consent_records', 'openalex_declaration_text', 'TEXT NULL');
 }
 
 async function ensureColumn(table, column, definition) {

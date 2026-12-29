@@ -1,5 +1,7 @@
 'use strict';
 
+const { attachPublicSummaries } = require('./public-summary');
+
 function assertScore(value, name) {
   const number = Number(value);
   if (!Number.isFinite(number) || number < 1 || number > 10) {
@@ -106,7 +108,7 @@ function mergeFindings(runs) {
   };
   const citationChecker = citationCheckerFromRuns(runs);
   if (citationChecker) merged.citation_checker = citationChecker;
-  return merged;
+  return attachPublicSummaries(merged, runs);
 }
 
 module.exports = {
