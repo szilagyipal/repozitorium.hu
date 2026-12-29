@@ -242,6 +242,14 @@ main h2 + dl { margin-block-start: var(--space-0); }
 
 .process-step p { max-width: var(--measure); }
 
+.process-note {
+  max-width: var(--measure);
+  margin-block: var(--space-150) var(--space-0);
+  padding: var(--space-150) var(--space-200);
+  border-inline-start: 0.1875rem solid var(--color-accent);
+  background: #f7f7f7;
+}
+
 .process-rule { display: none; }
 
 .search-bar {

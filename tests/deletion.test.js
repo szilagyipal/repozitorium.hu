@@ -110,6 +110,7 @@ describe('deletion and withdrawal', () => {
     form.set('consent_publication', '1');
     form.set('consent_training', '1');
     form.set('consent_recheck', '1');
+    form.set('consent_deposit', '1');
     form.set('coauthors_agreed', '1');
     form.set('paper', new Blob([minimalPdf(title, 'body')], { type: 'application/pdf' }), 'paper.pdf');
     const submitted = await request(jar, '/submit', { method: 'POST', body: form });

@@ -211,6 +211,8 @@ describe('publication import', () => {
     assert.match(draftHtml, /name="source_url"/);
     assert.match(draftHtml, /name="source_citation"/);
     assert.match(draftHtml, /https:\/\/papers.example\/one/);
+    assert.match(draftHtml, /name="consent_deposit"/);
+    assert.match(draftHtml, /CC BY 4.0/);
     const jobs = await query(`SELECT * FROM screening_jobs WHERE paper_id = :id`, { id: papers[0].id });
     assert.equal(jobs.length, 0);
     const publicPage = await request(null, `/papers/${papers[0].public_id}`);

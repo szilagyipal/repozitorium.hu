@@ -138,6 +138,7 @@ describe('author-only detailed screening analysis', () => {
     form.set('consent_publication', '1');
     form.set('consent_training', '1');
     form.set('consent_recheck', '1');
+    form.set('consent_deposit', '1');
     form.set('coauthors_agreed', '1');
     form.set('paper', new Blob([minimalPdf('analysis', 'test')], { type: 'application/pdf' }), 'analysis.pdf');
     const submit = await request(jar, '/submit', { method: 'POST', body: form });

@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS consent_records (
   consent_publication_after_confirm TINYINT(1) NOT NULL,
   consent_ai_training TINYINT(1) NOT NULL,
   consent_recheck TINYINT(1) NOT NULL DEFAULT 0,
+  consent_deposit TINYINT(1) NOT NULL DEFAULT 0,
   consent_openalex TINYINT(1) NOT NULL DEFAULT 0,
   openalex_declaration_version VARCHAR(64) NOT NULL DEFAULT '',
   openalex_declaration_text TEXT NULL,

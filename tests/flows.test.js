@@ -124,6 +124,7 @@ describe('repozitorium main flows', () => {
     form.set('consent_publication', '1');
     form.set('consent_training', '1');
     form.set('consent_recheck', '1');
+    form.set('consent_deposit', '1');
     form.set('coauthors_agreed', '1');
     form.set('paper', new Blob([pdf], { type: 'application/pdf' }), 'test.pdf');
 
@@ -252,6 +253,7 @@ describe('repozitorium main flows', () => {
     form.set('consent_publication', '1');
     form.set('consent_training', '1');
     form.set('consent_recheck', '1');
+    form.set('consent_deposit', '1');
     form.set('coauthors_agreed', '1');
     form.set('paper', new Blob([minimalPdf('x', 'y')], { type: 'application/pdf' }), 'x.pdf');
     await request(jar, '/submit', { method: 'POST', body: form });

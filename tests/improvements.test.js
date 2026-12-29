@@ -102,6 +102,7 @@ describe('OpenAlex, public analysis, homepage, and OAI', () => {
     form.set('consent_publication', '1');
     form.set('consent_training', '1');
     form.set('consent_recheck', '1');
+    form.set('consent_deposit', '1');
     form.set('coauthors_agreed', '1');
     if (extra.openalex) form.set('consent_openalex', '1');
     form.set('paper', new Blob([minimalPdf(title, 'body')], { type: 'application/pdf' }), 'paper.pdf');
@@ -150,9 +151,15 @@ describe('OpenAlex, public analysis, homepage, and OAI', () => {
     assert.match(hu, /Hogyan működik a repozitórium/);
     assert.match(hu, /Regisztráció és e-mail-ellenőrzés/);
     assert.match(hu, /Negyedéves újraellenőrzés/);
+    assert.match(hu, /class="process-note"/);
+    assert.match(hu, /OAI-PMH-csatornájának aratása/);
+    assert.match(hu, /OpenAlex-nyilatkozatot/);
     const en = await (await request(null, '/?lang=en')).text();
     assert.match(en, /How the repository works/);
     assert.match(en, /Registration and email verification/);
+    assert.match(en, /class="process-note"/);
+    assert.match(en, /OAI-PMH feed/);
+    assert.match(en, /OpenAlex declaration/);
   });
 
   it('keeps analysis private by default, lets the owner publish and hide it, and rejects a non-owner', async () => {

@@ -703,6 +703,7 @@ async function createApp(options = {}) {
           consentPublication: false,
           consentTraining: false,
           consentRecheck: false,
+          consentDeposit: false,
           coauthorsAgreed: false,
           locale: req.locale,
         },
@@ -900,6 +901,7 @@ async function createApp(options = {}) {
           <label class="check"><input type="checkbox" name="consent_publication" value="1" required> ${escapeHtml(t(req.locale, 'consentPublication'))}</label>
           <label class="check"><input type="checkbox" name="consent_training" value="1" required> ${escapeHtml(t(req.locale, 'consentTraining'))}</label>
           <label class="check"><input type="checkbox" name="consent_recheck" value="1" required> ${escapeHtml(t(req.locale, 'consentRecheck'))}</label>
+          <label class="check"><input type="checkbox" name="consent_deposit" value="1" required> ${escapeHtml(t(req.locale, 'consentDeposit'))}</label>
           <label class="check"><input type="checkbox" name="coauthors_agreed" value="1" required> ${escapeHtml(t(req.locale, 'coauthorsAck'))}</label>
           <p>${escapeHtml(t(req.locale, 'licenseNote'))}</p>
         </fieldset>
@@ -920,7 +922,7 @@ async function createApp(options = {}) {
         setFlash(res, t(req.locale, 'needVerify'));
         return res.redirect('/submit');
       }
-      const consents = ['ack_privacy', 'consent_screening', 'consent_publication', 'consent_training', 'consent_recheck', 'coauthors_agreed'];
+      const consents = ['ack_privacy', 'consent_screening', 'consent_publication', 'consent_training', 'consent_recheck', 'consent_deposit', 'coauthors_agreed'];
       if (consents.some((key) => req.body[key] !== '1')) {
         setFlash(res, t(req.locale, 'consentRequired'));
         return res.redirect('/submit');
@@ -990,6 +992,7 @@ async function createApp(options = {}) {
           consentPublication: true,
           consentTraining: true,
           consentRecheck: true,
+          consentDeposit: true,
           consentOpenalex: openalex.accepted,
           openalexDeclarationVersion: openalex.accepted ? openalex.version : '',
           openalexDeclarationText: openalex.accepted ? openalex.text : '',
@@ -1270,7 +1273,7 @@ async function createApp(options = {}) {
   app.post('/account/papers/:id/submit-draft', async (req, res, next) => {
     try {
       if (!requireUser(req, res) || !requireCsrf(req, res)) return;
-      const consents = ['ack_privacy', 'consent_screening', 'consent_publication', 'consent_training', 'consent_recheck', 'coauthors_agreed'];
+      const consents = ['ack_privacy', 'consent_screening', 'consent_publication', 'consent_training', 'consent_recheck', 'consent_deposit', 'coauthors_agreed'];
       if (consents.some((key) => req.body[key] !== '1')) {
         setFlash(res, t(req.locale, 'consentRequired'));
         return res.redirect(`/account/papers/${req.params.id}`);
@@ -1305,6 +1308,7 @@ async function createApp(options = {}) {
           consentPublication: true,
           consentTraining: true,
           consentRecheck: true,
+          consentDeposit: true,
           consentOpenalex: openalex.accepted,
           openalexDeclarationVersion: openalex.accepted ? openalex.version : '',
           openalexDeclarationText: openalex.accepted ? openalex.text : '',
@@ -1410,6 +1414,7 @@ async function createApp(options = {}) {
                 <label class="check"><input type="checkbox" name="consent_publication" value="1" required> ${escapeHtml(t(req.locale, 'consentPublication'))}</label>
                 <label class="check"><input type="checkbox" name="consent_training" value="1" required> ${escapeHtml(t(req.locale, 'consentTraining'))}</label>
                 <label class="check"><input type="checkbox" name="consent_recheck" value="1" required> ${escapeHtml(t(req.locale, 'consentRecheck'))}</label>
+                <label class="check"><input type="checkbox" name="consent_deposit" value="1" required> ${escapeHtml(t(req.locale, 'consentDeposit'))}</label>
                 <label class="check"><input type="checkbox" name="coauthors_agreed" value="1" required> ${escapeHtml(t(req.locale, 'coauthorsAck'))}</label>
                 <p>${escapeHtml(t(req.locale, 'licenseNote'))}</p>
               </fieldset>
@@ -2024,6 +2029,7 @@ async function createApp(options = {}) {
           consentPublication: false,
           consentTraining: false,
           consentRecheck: false,
+          consentDeposit: false,
           consentOpenalex: openalex.accepted,
           openalexDeclarationVersion: openalex.version,
           openalexDeclarationText: openalex.text,
