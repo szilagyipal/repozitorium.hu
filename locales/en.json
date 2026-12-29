@@ -255,6 +255,7 @@
   "citationCheckerStatusMajor": "major inconsistency",
   "citationCheckerStatusSkipped": "skipped",
   "citationCheckerStatusAccepted": "Accepted citation practice (ECR 00000 placeholder)",
+  "citationCheckerStatusCaseLawUnindexed": "not verifiable in Crossref/OpenAlex (case law)",
   "citationCheckerVerdictSupported": "supported",
   "citationCheckerVerdictInconclusive": "inconclusive",
   "citationCheckerVerdictNoFulltext": "full text unavailable",

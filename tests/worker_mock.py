@@ -1000,8 +1000,32 @@ class WorkerMockTests(unittest.TestCase):
             }],
             None,
         )
-        self.assertEqual(unindexed["references"][0]["status"], "ACCEPTED_PRACTICE")
+        self.assertEqual(unindexed["references"][0]["status"], "CASE_LAW_UNINDEXED")
         self.assertEqual(unindexed["summary"]["references"]["minor"], 0)
+        self.assertEqual(unindexed["summary"]["references"]["accepted_practice"], 0)
+        self.assertEqual(unindexed["summary"]["references"]["case_law_unindexed"], 1)
+        unindexed_prompt = worker.citation_checker_prompt_block(unindexed)
+        self.assertIn("case_law_unindexed=1", unindexed_prompt)
+        self.assertIn("not verifiable in Crossref/OpenAlex (case law)", unindexed_prompt)
+
+        wrong_page = worker.normalize_citation_checker(
+            {
+                "references": [{
+                    "id": "ref-page",
+                    "title": "Höfner",
+                    "raw_citation": "Case C-41/90, Höfner, [1991] ECR I-1979",
+                }]
+            },
+            [{
+                "ref_id": "ref-page",
+                "status": "MAJOR_INCONSISTENCY",
+                "discrepancies": ["pages: cited I-1979, found I-2010"],
+                "openalex_id": None,
+                "crossref_doi": None,
+            }],
+            None,
+        )
+        self.assertEqual(wrong_page["references"][0]["status"], "MAJOR_INCONSISTENCY")
 
         titled = worker.normalize_citation_checker(
             {
@@ -1035,10 +1059,19 @@ class WorkerMockTests(unittest.TestCase):
         checker_prompt = worker.citation_checker_prompt("/tmp/artifact")
         self.assertIn(worker.ECR_PLACEHOLDER_RULE, checker_prompt)
 
+    def test_language_detection_does_not_treat_english_a_as_hungarian(self):
+        english = "The screening found that the citations are mostly accurate."
+        footnote = "Footnote 30 is 'Ibid.' and does not identify a cited source."
+        hungarian = "A hivatkozások többnyire pontosak."
+        self.assertFalse(worker.looks_hungarian(english))
+        self.assertTrue(worker.looks_english(english))
+        self.assertFalse(worker.looks_hungarian(footnote))
+        self.assertTrue(worker.looks_hungarian(hungarian))
+        self.assertFalse(worker.looks_hungarian("This is a paper about a court."))
+
     def test_regenerate_public_summary_translates_english_and_keeps_scores_untouched(self):
         stored = {
             "summary": "The citations are mostly accurate.",
-            "summary_hu": "The citations are mostly accurate.",
             "summary_en": "The citations are mostly accurate.",
             "citation_accuracy": 8,
             "originality": 7,
@@ -1074,7 +1107,6 @@ class WorkerMockTests(unittest.TestCase):
         self.assertTrue(result["translated"])
         self.assertEqual(posted["payload"], {
             "summary_hu": "A hivatkozások többnyire pontosak.",
-            "summary_en": "The citations are mostly accurate.",
         })
         self.assertNotIn("citation_accuracy", posted["payload"])
         self.assertEqual([item[0] for item in calls], [
@@ -1102,6 +1134,80 @@ class WorkerMockTests(unittest.TestCase):
         self.assertFalse(result["translated"])
         self.assertEqual(result["summary_hu"], stored["summary_hu"])
         self.assertEqual(result["summary_en"], stored["summary_en"])
+
+    def test_regenerate_public_summary_uses_overall_summary_not_footnote_and_respects_force(self):
+        stored = {
+            "summary": "The screening found that the citations are mostly accurate.",
+            "summary_hu": "",
+            "summary_en": "",
+            "concerns": ["Footnote 30 is 'Ibid.' and does not identify a cited source."],
+            "models": [{
+                "findings": {
+                    "summary": "The screening found that the citations are mostly accurate.",
+                    "concerns": ["Footnote 30 is 'Ibid.' and does not identify a cited source."],
+                }
+            }],
+        }
+        sources = worker.collect_public_summary_sources(stored)
+        self.assertEqual(sources["summary_en"], stored["summary"])
+        self.assertEqual(sources["summary_hu"], "")
+        self.assertNotIn("Footnote 30", sources["summary_en"])
+        self.assertNotIn("Footnote 30", json.dumps(sources))
+
+        posted = {}
+
+        class FakeSite:
+            def _json(self, path, method="GET", payload=None):
+                if method == "GET":
+                    return {"papers": [{"id": 1, "public_id": "paper-1", "findings": stored}]}
+                posted["payload"] = payload
+                return {"ok": True}
+
+        def fake_raw(spec, prompt):
+            self.assertIn(stored["summary"], prompt)
+            self.assertNotIn("Footnote 30", prompt)
+            return {
+                "summary_hu": "A vizsgálat szerint a hivatkozások többnyire pontosak.",
+                "summary_en": stored["summary"],
+            }
+
+        with mock.patch.object(worker, "call_raw_model_json", side_effect=fake_raw):
+            result = worker.regenerate_public_summary(FakeSite(), "paper-1")
+        self.assertEqual(result["summary_en"], stored["summary"])
+        self.assertTrue(worker.looks_hungarian(result["summary_hu"]))
+        self.assertNotIn("Footnote 30", result["summary_en"])
+
+        filled = {
+            "summary_hu": "Már mentett magyar összefoglaló.",
+            "summary_en": "Already stored English summary.",
+            "summary": "The screening found that the citations are mostly accurate.",
+            "concerns": ["Footnote 30 is 'Ibid.' and does not identify a cited source."],
+        }
+
+        class FilledSite:
+            def _json(self, path, method="GET", payload=None):
+                if method == "GET":
+                    return {"papers": [{"id": 1, "public_id": "paper-1", "findings": filled}]}
+                posted["filled"] = payload
+                return {"ok": True}
+
+        with mock.patch.object(worker, "call_raw_model_json") as mocked:
+            kept = worker.regenerate_public_summary(FilledSite(), "paper-1")
+        mocked.assert_not_called()
+        self.assertEqual(kept["summary_hu"], filled["summary_hu"])
+        self.assertEqual(kept["summary_en"], filled["summary_en"])
+        self.assertNotIn("filled", posted)
+
+        def fake_force(spec, prompt):
+            return {
+                "summary_hu": "A vizsgálat szerint a hivatkozások többnyire pontosak.",
+                "summary_en": filled["summary"],
+            }
+
+        with mock.patch.object(worker, "call_raw_model_json", side_effect=fake_force):
+            forced = worker.regenerate_public_summary(FilledSite(), "paper-1", force=True)
+        self.assertEqual(forced["summary_hu"], "A vizsgálat szerint a hivatkozások többnyire pontosak.")
+        self.assertEqual(posted["filled"]["summary_hu"], forced["summary_hu"])
 
 
 if __name__ == "__main__":

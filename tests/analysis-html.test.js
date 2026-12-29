@@ -228,6 +228,22 @@ describe('author-only detailed analysis rendering', () => {
       claims: [],
     });
     assert.match(acceptedEn, /Accepted citation practice \(ECR 00000 placeholder\)/);
+
+    const unindexed = citationCheckerSection('en', {
+      status: 'ok',
+      summary: { references: { checked: 1, case_law_unindexed: 1 }, claims: {} },
+      references: [{ id: 'ref-ecli', title: 'Höfner', status: 'CASE_LAW_UNINDEXED' }],
+      claims: [],
+    });
+    assert.match(unindexed, /not verifiable in Crossref\/OpenAlex \(case law\)/);
+    assert.match(unindexed, /status-unindexed/);
+    const unindexedHu = citationCheckerSection('hu', {
+      status: 'ok',
+      summary: { references: { checked: 1, case_law_unindexed: 1 }, claims: {} },
+      references: [{ id: 'ref-ecli', title: 'Höfner', status: 'CASE_LAW_UNINDEXED' }],
+      claims: [],
+    });
+    assert.match(unindexedHu, /Nem ellenőrizhető a Crossref\/OpenAlex adatbázisban \(esetjog\)/);
   });
 
   it('renders the public and submit analysis-visibility notices in Hungarian and English', () => {
