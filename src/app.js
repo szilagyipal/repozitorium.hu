@@ -31,7 +31,7 @@ const {
   citationCheckerFromRuns,
   citationCheckerFromResult,
 } = require('./screening');
-const { layout, paperList, scoreTable, statusLabel, detailedAnalysis, analysisVisibilityNotice, processDiagram } = require('./html');
+const { layout, paperList, scoreTable, statusLabel, detailedAnalysis, analysisVisibilityNotice, processDiagram, doiDeclarationFields } = require('./html');
 const { anchor, linkifyEscaped } = require('./links');
 const { createSafeFetcher, SafeFetchError } = require('./safe-fetch');
 const { discoverPublications, materializeCandidate, optionalHttpUrl, safeHttpUrl } = require('./import-publications');
@@ -40,6 +40,9 @@ const { declarationRecord } = require('./openalex-declaration');
 const { storeOpenAlexMatch } = require('./openalex-match');
 const { handleOai, upsertPublishedRecord, markDeletedIfPresent, refreshHarvestRecords } = require('./oai-pmh');
 const { pickPublicSummary, parseFindings } = require('./public-summary');
+const { readDoiDeclaration } = require('./doi-declaration');
+const { mintDoiForPaper, retryFailedZenodoMints, startZenodoRetrySchedule, createZenodoClient } = require('./zenodo');
+const { notifyWithdrawal, retryFailedWithdrawalNotifications } = require('./connected-repositories');
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -81,6 +84,12 @@ async function createApp(options = {}) {
   const mailer = createMailer(config);
   const storage = createStorage(config);
   const fetcher = options.safeFetch || createSafeFetcher();
+  const zenodoFetch = options.zenodoFetch;
+  const zenodoClient = options.zenodoClient || (zenodoFetch ? createZenodoClient(config, zenodoFetch) : null);
+  const zenodoOptions = { fetch: zenodoFetch, client: zenodoClient };
+  await retryFailedZenodoMints(config, storage, zenodoOptions);
+  await retryFailedWithdrawalNotifications(config, zenodoOptions);
+  if (!options.skipBackgroundJobs && !config.previewMode) startZenodoRetrySchedule(config, storage, zenodoOptions);
   const driveArchive = options.driveArchive;
   const app = express();
 
@@ -885,7 +894,7 @@ async function createApp(options = {}) {
           <div class="field"><label for="academic_field">${escapeHtml(t(req.locale, 'paperField'))}</label><input id="academic_field" name="academic_field"></div>
           <div class="field"><label for="paper_language">${escapeHtml(t(req.locale, 'paperLanguage'))}</label><input id="paper_language" name="paper_language"></div>
           <div class="field"><label for="publication_year">${escapeHtml(t(req.locale, 'paperYear'))}</label><input id="publication_year" name="publication_year"></div>
-          <div class="field"><label for="doi">${escapeHtml(t(req.locale, 'paperDoi'))}</label><input id="doi" name="doi"></div>
+          ${doiDeclarationFields(req.locale)}
           <div class="field"><label for="source_url">${escapeHtml(t(req.locale, 'paperSourceUrl'))}</label><input id="source_url" name="source_url" inputmode="url"></div>
           <div class="field"><label for="source_citation">${escapeHtml(t(req.locale, 'paperSourceCitation'))}</label><textarea id="source_citation" name="source_citation"></textarea></div>
           <div class="field"><label for="references_text">${escapeHtml(t(req.locale, 'paperReferences'))}</label><textarea id="references_text" name="references_text"></textarea></div>
@@ -936,6 +945,11 @@ async function createApp(options = {}) {
         setFlash(res, t(req.locale, 'invalidSourceUrl'));
         return res.redirect('/submit');
       }
+      const doiDeclaration = readDoiDeclaration(req.body, req.locale);
+      if (!doiDeclaration.ok) {
+        setFlash(res, t(req.locale, doiDeclaration.error));
+        return res.redirect('/submit');
+      }
       const authors = parseAuthors(req.body.authors);
       const openalex = declarationRecord(req.locale, req.body.consent_openalex === '1');
       const storageKey = await storage.put('new_submissions', req.file.originalname || 'paper.pdf', req.file.buffer);
@@ -943,11 +957,13 @@ async function createApp(options = {}) {
         `INSERT INTO papers
           (public_id, submitter_id, title, abstract, keywords, academic_field, paper_language, doi, publication_year, source_url, source_citation, authors_json,
            references_text, status, storage_folder, storage_key, original_filename, mime_type, file_sha256,
-           openalex_declaration, openalex_declaration_at, openalex_declaration_version, openalex_declaration_text, created_at, updated_at)
+           openalex_declaration, openalex_declaration_at, openalex_declaration_version, openalex_declaration_text,
+           doi_declaration, zenodo_consent, zenodo_consent_at, zenodo_consent_version, zenodo_consent_text, zenodo_status, created_at, updated_at)
          VALUES
           (:public_id, :submitter, :title, :abstract, :keywords, :field, :language, :doi, :year, :source_url, :source_citation, :authors,
            :refs, 'submitted', 'new_submissions', :storage_key, :filename, 'application/pdf', :sha,
-           :openalex, :openalex_at, :openalex_version, :openalex_text, :now, :now)`,
+           :openalex, :openalex_at, :openalex_version, :openalex_text,
+           :doi_declaration, :zenodo_consent, :zenodo_consent_at, :zenodo_consent_version, :zenodo_consent_text, :zenodo_status, :now, :now)`,
         {
           public_id: publicId(),
           submitter: req.user.id,
@@ -956,7 +972,7 @@ async function createApp(options = {}) {
           keywords: String(req.body.keywords || '').trim(),
           field: String(req.body.academic_field || '').trim(),
           language: String(req.body.paper_language || '').trim(),
-          doi: String(req.body.doi || '').trim(),
+          doi: doiDeclaration.doi,
           year: String(req.body.publication_year || '').trim(),
           source_url: sourceUrlField.url || null,
           source_citation: storedSourceCitation(req.body.source_citation),
@@ -969,6 +985,12 @@ async function createApp(options = {}) {
           openalex_at: openalex.accepted ? nowSql() : null,
           openalex_version: openalex.accepted ? openalex.version : '',
           openalex_text: openalex.accepted ? openalex.text : null,
+          doi_declaration: doiDeclaration.choice,
+          zenodo_consent: doiDeclaration.zenodoConsent ? 1 : 0,
+          zenodo_consent_at: doiDeclaration.zenodoConsent ? nowSql() : null,
+          zenodo_consent_version: doiDeclaration.zenodoVersion,
+          zenodo_consent_text: doiDeclaration.zenodoText || null,
+          zenodo_status: doiDeclaration.zenodoConsent ? 'pending' : '',
           now: nowSql(),
         }
       );
@@ -993,6 +1015,11 @@ async function createApp(options = {}) {
           consentTraining: true,
           consentRecheck: true,
           consentDeposit: true,
+          doiDeclaration: doiDeclaration.choice,
+          declaredDoi: doiDeclaration.doi,
+          consentZenodo: doiDeclaration.zenodoConsent,
+          zenodoDeclarationVersion: doiDeclaration.zenodoVersion,
+          zenodoDeclarationText: doiDeclaration.zenodoText,
           consentOpenalex: openalex.accepted,
           openalexDeclarationVersion: openalex.accepted ? openalex.version : '',
           openalexDeclarationText: openalex.accepted ? openalex.text : '',
@@ -1288,6 +1315,14 @@ async function createApp(options = {}) {
         setFlash(res, t(req.locale, 'fileRequired'));
         return res.redirect(`/account/papers/${paper.id}`);
       }
+      const doiDeclaration = readDoiDeclaration(
+        { ...req.body, doi: req.body.doi || paper.doi },
+        req.locale
+      );
+      if (!doiDeclaration.ok) {
+        setFlash(res, t(req.locale, doiDeclaration.error));
+        return res.redirect(`/account/papers/${paper.id}`);
+      }
       const openalex = declarationRecord(req.locale, req.body.consent_openalex === '1');
       await persistConsentRecord(
         config,
@@ -1309,6 +1344,11 @@ async function createApp(options = {}) {
           consentTraining: true,
           consentRecheck: true,
           consentDeposit: true,
+          doiDeclaration: doiDeclaration.choice,
+          declaredDoi: doiDeclaration.doi,
+          consentZenodo: doiDeclaration.zenodoConsent,
+          zenodoDeclarationVersion: doiDeclaration.zenodoVersion,
+          zenodoDeclarationText: doiDeclaration.zenodoText,
           consentOpenalex: openalex.accepted,
           openalexDeclarationVersion: openalex.accepted ? openalex.version : '',
           openalexDeclarationText: openalex.accepted ? openalex.text : '',
@@ -1318,11 +1358,21 @@ async function createApp(options = {}) {
         { driveArchive }
       );
       await query(
-        `UPDATE papers SET status = 'submitted', openalex_declaration = :openalex, openalex_declaration_at = :openalex_at,
+        `UPDATE papers SET status = 'submitted', doi = :doi, doi_declaration = :doi_declaration,
+         zenodo_consent = :zenodo_consent, zenodo_consent_at = :zenodo_consent_at,
+         zenodo_consent_version = :zenodo_consent_version, zenodo_consent_text = :zenodo_consent_text,
+         zenodo_status = :zenodo_status, openalex_declaration = :openalex, openalex_declaration_at = :openalex_at,
          openalex_declaration_version = :openalex_version, openalex_declaration_text = :openalex_text, updated_at = :now WHERE id = :id`,
         {
           now: nowSql(),
           id: paper.id,
+          doi: doiDeclaration.doi,
+          doi_declaration: doiDeclaration.choice,
+          zenodo_consent: doiDeclaration.zenodoConsent ? 1 : 0,
+          zenodo_consent_at: doiDeclaration.zenodoConsent ? nowSql() : null,
+          zenodo_consent_version: doiDeclaration.zenodoVersion,
+          zenodo_consent_text: doiDeclaration.zenodoText || null,
+          zenodo_status: doiDeclaration.zenodoConsent ? 'pending' : '',
           openalex: openalex.accepted ? 1 : 0,
           openalex_at: openalex.accepted ? nowSql() : null,
           openalex_version: openalex.accepted ? openalex.version : '',
@@ -1391,7 +1441,7 @@ async function createApp(options = {}) {
                 <div class="field"><label for="academic_field">${escapeHtml(t(req.locale, 'paperField'))}</label><input id="academic_field" name="academic_field" value="${escapeHtml(paper.academic_field)}"></div>
                 <div class="field"><label for="paper_language">${escapeHtml(t(req.locale, 'paperLanguage'))}</label><input id="paper_language" name="paper_language" value="${escapeHtml(paper.paper_language)}"></div>
                 <div class="field"><label for="publication_year">${escapeHtml(t(req.locale, 'paperYear'))}</label><input id="publication_year" name="publication_year" value="${escapeHtml(paper.publication_year || '')}"></div>
-                <div class="field"><label for="doi">${escapeHtml(t(req.locale, 'paperDoi'))}</label><input id="doi" name="doi" value="${escapeHtml(paper.doi)}"></div>
+                <div class="field"><label for="draft-doi">${escapeHtml(t(req.locale, 'paperDoi'))}</label><input id="draft-doi" name="doi" value="${escapeHtml(paper.doi)}"></div>
                 <div class="field"><label for="source_url">${escapeHtml(t(req.locale, 'paperSourceUrl'))}</label><input id="source_url" name="source_url" inputmode="url" value="${escapeHtml(paper.source_url || '')}"></div>
                 <div class="field"><label for="source_citation">${escapeHtml(t(req.locale, 'paperSourceCitation'))}</label><textarea id="source_citation" name="source_citation">${escapeHtml(paper.source_citation || '')}</textarea></div>
                 <div class="field"><label for="references_text">${escapeHtml(t(req.locale, 'paperReferences'))}</label><textarea id="references_text" name="references_text">${escapeHtml(paper.references_text)}</textarea></div>
@@ -1406,6 +1456,7 @@ async function createApp(options = {}) {
             ${analysisVisibilityNotice(req.locale, 'submit')}
             <form class="stack section-form" method="post" action="/account/papers/${paper.id}/submit-draft">
               <input type="hidden" name="_csrf" value="${escapeHtml(req.session.csrf_token)}">
+              ${doiDeclarationFields(req.locale, { doi: paper.doi || '', fieldId: 'submit-doi' })}
               <fieldset>
                 <legend>${escapeHtml(t(req.locale, 'sectionConsent'))}</legend>
                 <p><a href="/privacy">${escapeHtml(t(req.locale, 'readPrivacy'))}</a> · <a href="/consent">${escapeHtml(t(req.locale, 'readConsent'))}</a></p>
@@ -1550,13 +1601,25 @@ async function createApp(options = {}) {
         `INSERT INTO rechecks (paper_id, due_at, created_at) VALUES (:paper, :due, :created)`,
         { paper: paper.id, due: addMonthsSql(config.recheckIntervalMonths), created: nowSql() }
       );
-      const published = (await query(`SELECT * FROM papers WHERE id = :id`, { id: paper.id }))[0];
+      let published = (await query(`SELECT * FROM papers WHERE id = :id`, { id: paper.id }))[0];
+      if (published && published.doi_declaration === 'no_doi' && published.zenodo_consent) {
+        const minted = await mintDoiForPaper(config, storage, published, zenodoOptions);
+        published = (await query(`SELECT * FROM papers WHERE id = :id`, { id: paper.id }))[0];
+        if (minted && minted.failed) {
+          await audit('system', 'zenodo_mint_failed', { paperId: paper.id, error: minted.error });
+        } else if (minted && minted.minted) {
+          await audit('system', 'zenodo_minted', { paperId: paper.id, doi: minted.doi, recordId: minted.recordId });
+        }
+      }
       if (published && published.openalex_declaration) {
         await storeOpenAlexMatch(fetcher, config, published);
         const refreshed = (await query(`SELECT * FROM papers WHERE id = :id`, { id: paper.id }))[0];
         await upsertPublishedRecord(config, refreshed);
       }
-      setFlash(res, t(req.locale, 'publishedOk'));
+      setFlash(
+        res,
+        published && published.zenodo_status === 'failed' ? t(req.locale, 'zenodoMintFailed') : t(req.locale, 'publishedOk')
+      );
       res.redirect(`/papers/${paper.public_id}`);
     } catch (err) {
       next(err);
@@ -1587,17 +1650,23 @@ async function createApp(options = {}) {
 
   async function withdrawPaper(paper) {
     await query(
-      `INSERT INTO withdrawal_notices (paper_public_id, title, author_names, withdrawn_at)
-       VALUES (:public_id, :title, :authors, :withdrawn)
-       ON DUPLICATE KEY UPDATE title = VALUES(title)`,
+      `INSERT INTO withdrawal_notices
+        (paper_public_id, title, author_names, withdrawn_at, zenodo_deposition_id, zenodo_record_id, zenodo_doi)
+       VALUES (:public_id, :title, :authors, :withdrawn, :deposition, :record, :doi)
+       ON DUPLICATE KEY UPDATE title = VALUES(title), zenodo_deposition_id = VALUES(zenodo_deposition_id),
+         zenodo_record_id = VALUES(zenodo_record_id), zenodo_doi = VALUES(zenodo_doi)`,
       {
         public_id: paper.public_id,
         title: paper.title,
         authors: authorList(paper).join(', '),
         withdrawn: nowSql(),
+        deposition: paper.zenodo_deposition_id || '',
+        record: paper.zenodo_record_id || '',
+        doi: paper.zenodo_doi || paper.doi || '',
       }
     );
-    await markDeletedIfPresent(paper.public_id);
+    const notices = await query(`SELECT * FROM withdrawal_notices WHERE paper_public_id = :id`, { id: paper.public_id });
+    await notifyWithdrawal(config, paper, notices[0], zenodoOptions);
     await removePaperRecord(paper);
   }
 
@@ -1710,6 +1779,20 @@ async function createApp(options = {}) {
     try {
       if (!requireOperatorAuth(req, res)) return;
       const papers = await query(`SELECT * FROM papers WHERE status = 'referred_to_owner'`);
+      const zenodoFailed = await query(
+        `SELECT id, public_id, title, zenodo_status, zenodo_error, zenodo_attempts, zenodo_updated_at
+         FROM papers WHERE zenodo_status = 'failed' ORDER BY zenodo_updated_at DESC`
+      );
+      const notifyFailed = await query(
+        `SELECT n.* FROM repository_notifications n
+         INNER JOIN (
+           SELECT paper_public_id, repository, MAX(id) AS max_id
+           FROM repository_notifications WHERE action = 'withdraw'
+           GROUP BY paper_public_id, repository
+         ) latest ON latest.max_id = n.id
+         WHERE n.status = 'failed'
+         ORDER BY n.id DESC`
+      );
       const body = `
         <h1>${escapeHtml(t(req.locale, 'operatorTitle'))}</h1>
         <p>${escapeHtml(t(req.locale, 'operatorLead'))}</p>
@@ -1723,7 +1806,29 @@ async function createApp(options = {}) {
               <button class="primary" type="submit">${escapeHtml(t(req.locale, 'operatorResolve'))}</button>
             </form>`
           )
-          .join('')}`;
+          .join('')}
+        <h2>${escapeHtml(t(req.locale, 'operatorZenodoTitle'))}</h2>
+        ${
+          zenodoFailed.length
+            ? `<ul>${zenodoFailed
+                .map(
+                  (paper) =>
+                    `<li>${escapeHtml(paper.public_id)} · ${escapeHtml(paper.title)} · ${escapeHtml(paper.zenodo_error || '')} · ${escapeHtml(String(paper.zenodo_attempts))}</li>`
+                )
+                .join('')}</ul>`
+            : `<p>${escapeHtml(t(req.locale, 'operatorZenodoTitle'))}: 0</p>`
+        }
+        <h2>${escapeHtml(t(req.locale, 'operatorNotifyTitle'))}</h2>
+        ${
+          notifyFailed.length
+            ? `<ul>${notifyFailed
+                .map(
+                  (row) =>
+                    `<li>${escapeHtml(row.paper_public_id)} · ${escapeHtml(row.repository)} · ${escapeHtml(row.status)}</li>`
+                )
+                .join('')}</ul>`
+            : `<p>${escapeHtml(t(req.locale, 'operatorNotifyTitle'))}: 0</p>`
+        }`;
       page(req, res, t(req.locale, 'operatorTitle'), body);
     } catch (err) {
       next(err);
@@ -1762,6 +1867,28 @@ async function createApp(options = {}) {
         { now: nowSql(), id: paper.id }
       );
       res.redirect(`/operator?token=${encodeURIComponent(req.query.token || '')}`);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/screening/repository-status', async (req, res, next) => {
+    try {
+      if (!requireScreeningAuth(req, res)) return;
+      const zenodoFailed = await query(
+        `SELECT id, public_id, title, zenodo_status, zenodo_error, zenodo_attempts, zenodo_deposition_id, zenodo_record_id
+         FROM papers WHERE zenodo_status IN ('failed', 'pending', 'publishing') ORDER BY id`
+      );
+      const notifyFailed = await query(
+        `SELECT n.* FROM repository_notifications n
+         INNER JOIN (
+           SELECT paper_public_id, repository, MAX(id) AS max_id
+           FROM repository_notifications WHERE action = 'withdraw'
+           GROUP BY paper_public_id, repository
+         ) latest ON latest.max_id = n.id
+         WHERE n.status = 'failed'`
+      );
+      res.json({ zenodo: zenodoFailed, notifications: notifyFailed });
     } catch (err) {
       next(err);
     }

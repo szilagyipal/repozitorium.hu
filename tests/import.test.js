@@ -212,11 +212,36 @@ describe('publication import', () => {
     assert.match(draftHtml, /name="source_citation"/);
     assert.match(draftHtml, /https:\/\/papers.example\/one/);
     assert.match(draftHtml, /name="consent_deposit"/);
+    assert.match(draftHtml, /name="doi_choice"/);
+    assert.match(draftHtml, /10.1000\/import.one/);
     assert.match(draftHtml, /CC BY 4.0/);
     const jobs = await query(`SELECT * FROM screening_jobs WHERE paper_id = :id`, { id: papers[0].id });
     assert.equal(jobs.length, 0);
     const publicPage = await request(null, `/papers/${papers[0].public_id}`);
     assert.equal(publicPage.status, 404);
+
+    const draftCsrf = (draftHtml.match(/name="_csrf" value="([a-f0-9]+)"/) || [])[1];
+    const submitted = await request(author.jar, `/account/papers/${papers[0].id}/submit-draft`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        _csrf: draftCsrf,
+        doi_choice: 'has',
+        doi: '10.1000/import.one',
+        ack_privacy: '1',
+        consent_screening: '1',
+        consent_publication: '1',
+        consent_training: '1',
+        consent_recheck: '1',
+        consent_deposit: '1',
+        coauthors_agreed: '1',
+      }),
+    });
+    assert.equal(submitted.status, 302);
+    const after = (await query(`SELECT * FROM papers WHERE id = :id`, { id: papers[0].id }))[0];
+    assert.equal(after.status, 'submitted');
+    assert.equal(after.doi, '10.1000/import.one');
+    assert.equal(after.doi_declaration, 'has_doi');
   });
 
   it('discovers multiple publications from a listing page', async () => {

@@ -13,6 +13,8 @@ Beküldés előtt a szerzőnek tudomásul kell vennie az adatkezelési tájékoz
 
 A beküldőnek nyilatkoznia kell arról, hogy jogosult a tanulmányt feltölteni a repozitóriumba, illetve ott elhelyezni, és a tanulmányt CC BY 4.0 licenc alatt nyilvánosan elérhetővé tenni. Ehhez rendelkeznie kell a szükséges jogokkal, vagy a kiadó, illetve a folyóirat szabályzatának meg kell engednie e változat elhelyezését, és harmadik személyek jogai ezt nem akadályozhatják.
 
+A beküldőnek nyilatkoznia kell arról, hogy a tanulmánynak van-e DOI száma. Ha van, meg kell adnia az érvényes DOI-t. Ha nincs, hozzá kell járulnia ahhoz, hogy a közzététel után a repozitórium a Zenodón keresztül DOI-t regisztráljon, és ehhez a PDF-et és a metaadatokat CC BY 4.0 licenc alatt a Zenodón elhelyezze. DOI nélküli beküldés Zenodo-hozzájárulás nélkül nem lehetséges.
+
 A beküldőnek meg kell erősítenie, hogy minden társszerző hozzájárult a vizsgálathoz, az AI-tanításhoz, a háromhavi újravizsgálathoz és a közzétételhez.
 
 A szolgáltatás rögzíti a hozzájárulás változatát és időpontját.

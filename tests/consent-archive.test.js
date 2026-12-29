@@ -117,6 +117,8 @@ describe('consent email and archive', () => {
     const submitHtml = await (await request(jar, '/submit')).text();
     assert.match(submitHtml, /three-month re-screening|háromhavonta/);
     assert.match(submitHtml, /name="consent_deposit"/);
+    assert.match(submitHtml, /name="doi_choice"/);
+    assert.match(submitHtml, /name="consent_zenodo"/);
     assert.match(submitHtml, /CC BY 4.0/);
     const csrf = (submitHtml.match(/name="_csrf" value="([a-f0-9]+)"/) || [])[1];
     const incomplete = new FormData();
@@ -124,6 +126,8 @@ describe('consent email and archive', () => {
     incomplete.set('title', `Missing deposit ${Date.now()}`);
     incomplete.set('abstract', 'Consent archive test.');
     incomplete.set('authors', 'Consent Author');
+    incomplete.set('doi_choice', 'none');
+    incomplete.set('consent_zenodo', '1');
     incomplete.set('ack_privacy', '1');
     incomplete.set('consent_screening', '1');
     incomplete.set('consent_publication', '1');
@@ -140,6 +144,8 @@ describe('consent email and archive', () => {
     form.set('title', title);
     form.set('abstract', 'Consent archive test.');
     form.set('authors', 'Consent Author');
+    form.set('doi_choice', 'none');
+    form.set('consent_zenodo', '1');
     form.set('ack_privacy', '1');
     form.set('consent_screening', '1');
     form.set('consent_publication', '1');

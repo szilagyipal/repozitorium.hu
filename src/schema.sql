@@ -72,6 +72,18 @@ CREATE TABLE IF NOT EXISTS papers (
   openalex_id VARCHAR(64) NOT NULL DEFAULT '',
   analysis_public TINYINT(1) NOT NULL DEFAULT 0,
   analysis_public_at DATETIME NULL,
+  doi_declaration VARCHAR(16) NOT NULL DEFAULT '',
+  zenodo_consent TINYINT(1) NOT NULL DEFAULT 0,
+  zenodo_consent_at DATETIME NULL,
+  zenodo_consent_version VARCHAR(64) NOT NULL DEFAULT '',
+  zenodo_consent_text TEXT NULL,
+  zenodo_deposition_id VARCHAR(64) NOT NULL DEFAULT '',
+  zenodo_record_id VARCHAR(64) NOT NULL DEFAULT '',
+  zenodo_doi VARCHAR(255) NOT NULL DEFAULT '',
+  zenodo_status VARCHAR(32) NOT NULL DEFAULT '',
+  zenodo_error TEXT NULL,
+  zenodo_attempts INT UNSIGNED NOT NULL DEFAULT 0,
+  zenodo_updated_at DATETIME NULL,
   created_at DATETIME NOT NULL,
   updated_at DATETIME NOT NULL,
   UNIQUE KEY papers_public_id_unique (public_id),
@@ -96,6 +108,11 @@ CREATE TABLE IF NOT EXISTS consent_records (
   consent_ai_training TINYINT(1) NOT NULL,
   consent_recheck TINYINT(1) NOT NULL DEFAULT 0,
   consent_deposit TINYINT(1) NOT NULL DEFAULT 0,
+  doi_declaration VARCHAR(16) NOT NULL DEFAULT '',
+  declared_doi VARCHAR(255) NOT NULL DEFAULT '',
+  consent_zenodo TINYINT(1) NOT NULL DEFAULT 0,
+  zenodo_declaration_version VARCHAR(64) NOT NULL DEFAULT '',
+  zenodo_declaration_text TEXT NULL,
   consent_openalex TINYINT(1) NOT NULL DEFAULT 0,
   openalex_declaration_version VARCHAR(64) NOT NULL DEFAULT '',
   openalex_declaration_text TEXT NULL,
@@ -204,7 +221,22 @@ CREATE TABLE IF NOT EXISTS withdrawal_notices (
   title VARCHAR(512) NOT NULL,
   author_names VARCHAR(512) NOT NULL,
   withdrawn_at DATETIME NOT NULL,
+  zenodo_deposition_id VARCHAR(64) NOT NULL DEFAULT '',
+  zenodo_record_id VARCHAR(64) NOT NULL DEFAULT '',
+  zenodo_doi VARCHAR(255) NOT NULL DEFAULT '',
   UNIQUE KEY withdrawal_public_id_unique (paper_public_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS repository_notifications (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  paper_public_id VARCHAR(32) NOT NULL,
+  repository VARCHAR(64) NOT NULL,
+  action VARCHAR(32) NOT NULL,
+  status VARCHAR(16) NOT NULL,
+  detail_json JSON NULL,
+  created_at DATETIME NOT NULL,
+  KEY repository_notifications_paper (paper_public_id),
+  KEY repository_notifications_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS preview_emails (

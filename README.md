@@ -19,6 +19,7 @@ The website is available in Hungarian and English and accepts papers from all ac
 - [Microsoft Graph mail](docs/MICROSOFT_GRAPH_MAIL.md) — production mail over HTTPS, restricted to `repozitorium@jovogazdasag.eu`.
 - [Design system](DESIGN.md) — the repository’s visual rules.
 - [OpenAlex and OAI-PMH](docs/OPENALEX.md) — optional author declaration, harvest endpoint, and the manual registration step.
+- [Zenodo DOI registration](docs/ZENODO.md) — DOI declaration, minting after publication, and withdrawal notices to connected repositories.
 - [Paper Flags](docs/PAPER_FLAGS.md) — how the quarterly recheck uses Paper Flags.
 - [Public summaries](docs/PUBLIC_SUMMARIES.md) — Hungarian public screening summaries and how to regenerate them.
 - [Legal versions](docs/LEGAL_VERSIONS.md) — how privacy notice and consent versions are kept and matched to consent records.

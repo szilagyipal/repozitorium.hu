@@ -158,6 +158,8 @@ describe('OAI-PMH harvest endpoint', () => {
     form.set('academic_field', extra.academic_field == null ? 'Jogtudomány' : extra.academic_field);
     form.set('paper_language', extra.paper_language == null ? 'angol' : extra.paper_language);
     form.set('doi', extra.doi || '');
+    form.set('doi_choice', extra.doi ? 'has' : 'none');
+    if (!extra.doi) form.set('consent_zenodo', '1');
     form.set('source_url', extra.source_url || '');
     form.set('source_citation', extra.source_citation || '');
     form.set('references_text', 'Example cited work.');

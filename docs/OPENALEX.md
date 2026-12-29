@@ -8,13 +8,13 @@ repozitorium.hu therefore does not “push” papers into OpenAlex. It:
 2. Publishes an OAI-PMH 2.0 endpoint at `/oai` for papers whose authors gave that declaration.
 3. Looks up published papers in OpenAlex by DOI, or by title, author, and year with a strict similarity threshold, and stores the matching `openalex_id`.
 
-The repository does not mint DOIs.
+If a published paper has no DOI and the author consented to Zenodo registration, the repository mints a DOI through Zenodo and then includes that DOI in the harvest metadata.
 
 ## Author declaration
 
 The declaration is optional and is not bundled with the required submission consents. Authors can give or withdraw it later on the paper page in their account. Each decision is stored with a timestamp and the text version, emailed to the author, and archived with the other consent records.
 
-Only published papers with a current declaration appear in OAI-PMH. If a paper is withdrawn, or the author withdraws the declaration, the OAI record is kept as a deleted record (`deletedRecord=persistent`).
+Only published papers with a current declaration appear in OAI-PMH. If a paper is withdrawn, or the author withdraws the declaration, the OAI record is kept as a deleted record (`deletedRecord=persistent`) with header `status="deleted"`. Incremental harvesters such as OpenAlex then drop the record. Keeping the bibliographic metadata with a withdrawal note would continue to expose a withdrawn paper, and a transient deleted-record policy would hide the deletion from a harvester that missed the deletion window.
 
 ## Endpoint
 

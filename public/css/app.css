@@ -31,6 +31,8 @@
 
 * { box-sizing: border-box; }
 
+[hidden] { display: none !important; }
+
 html { font-size: 100%; }
 
 body {
@@ -563,6 +565,8 @@ button.primary:hover, .button:hover { background: var(--color-accent-hover); }
   font-size: 0.875rem;
   line-height: 1.43;
 }
+
+.doi-declaration .hint { max-width: var(--measure); }
 
 .check {
   display: flex;

@@ -34,7 +34,10 @@ This repository is the main hub for the website. The rules and methods of the pr
 ### Licence and identifiers
 
 - All published papers use the Creative Commons Attribution licence (CC BY 4.0).
-- The site displays a DOI only when the paper already has one. It does not register new DOIs.
+- Before submitting, the author must declare whether the paper already has a DOI.
+- If the paper has a DOI, the author must enter a valid DOI, and the site displays that DOI.
+- If the paper has no DOI, the author must consent to DOI registration through Zenodo, including deposit of the PDF and metadata on Zenodo under CC BY 4.0. A paper without a DOI cannot be submitted without that consent.
+- After the author confirms publication, a paper with no DOI and with that consent receives a DOI through Zenodo. Zenodo is operated by CERN and funded by the EU OpenAIRE project. The minted DOI is stored on the paper and shown wherever existing DOIs appear.
 
 ### Screening and scores
 
@@ -56,6 +59,7 @@ This repository is the main hub for the website. The rules and methods of the pr
 - Published papers are also re-screened every three months as new LLMs or other artificial intelligence and superintelligence models become available.
 - The author is notified of the outcome of these rechecks.
 - If an author withdraws a published paper, the paper and its results are removed, and a notice that the paper was withdrawn remains.
+- Withdrawal is reported to the connected repositories: the OAI-PMH record is marked deleted, and a Zenodo record, if one exists, is updated to mark the paper withdrawn and to point to the withdrawal notice.
 
 ### Retention and account deletion
 

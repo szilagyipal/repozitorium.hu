@@ -26,6 +26,13 @@ function bool(value, fallback = false) {
   return ['1', 'true', 'yes', 'on'].includes(String(value).toLowerCase());
 }
 
+function zenodoBaseUrlFromEnv() {
+  const override = String(process.env.ZENODO_BASE_URL || '').trim();
+  if (override) return override.replace(/\/$/, '');
+  if (bool(process.env.ZENODO_SANDBOX, false)) return 'https://sandbox.zenodo.org';
+  return 'https://zenodo.org';
+}
+
 function loadConfig() {
   loadDotEnv();
   const root = path.join(__dirname, '..');
@@ -119,6 +126,13 @@ function loadConfig() {
       repositoryName: 'repozitorium.hu',
       adminEmail: 'repozitorium@jovogazdasag.eu',
       pageSize: Number(process.env.OAI_PAGE_SIZE || 50),
+    },
+    zenodo: {
+      token: process.env.ZENODO_TOKEN || '',
+      sandbox: bool(process.env.ZENODO_SANDBOX, false),
+      baseUrl: zenodoBaseUrlFromEnv(),
+      retryDelayMs: Number(process.env.ZENODO_RETRY_DELAY_MS || 250),
+      attempts: Number(process.env.ZENODO_ATTEMPTS || 3),
     },
   };
 }
