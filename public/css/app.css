@@ -577,8 +577,16 @@ button.primary:hover, .button:hover { background: var(--color-accent-hover); }
 }
 
 .check input {
+  flex: 0 0 1.5rem;
+  flex-shrink: 0;
+  box-sizing: border-box;
   width: 1.5rem;
+  min-width: 1.5rem;
+  max-width: 1.5rem;
+  height: 1.5rem;
   min-height: 1.5rem;
+  max-height: 1.5rem;
+  align-self: flex-start;
   margin: var(--space-150) var(--space-0) var(--space-0);
 }
 
