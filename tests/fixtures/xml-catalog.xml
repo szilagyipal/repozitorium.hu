@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+  <system systemId="http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd" uri="OAI-PMH.xsd"/>
+  <system systemId="http://www.openarchives.org/OAI/2.0/oai_dc.xsd" uri="oai_dc.xsd"/>
+  <system systemId="http://www.openarchives.org/OAI/2.0/oai-identifier.xsd" uri="oai-identifier.xsd"/>
+  <system systemId="http://dublincore.org/schemas/xmls/simpledc20021212.xsd" uri="simpledc20021212.xsd"/>
+  <system systemId="http://www.w3.org/2001/03/xml.xsd" uri="xml.xsd"/>
+</catalog>
