@@ -104,6 +104,8 @@ describe('deletion and withdrawal', () => {
     form.set('title', title);
     form.set('abstract', 'Törlési teszt.');
     form.set('authors', 'Törlés Szerző');
+    form.set('doi_choice', 'none');
+    form.set('consent_zenodo', '1');
     form.set('references', 'Example reference.');
     form.set('ack_privacy', '1');
     form.set('consent_screening', '1');

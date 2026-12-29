@@ -94,6 +94,8 @@ describe('OpenAlex, public analysis, homepage, and OAI', () => {
     form.set('abstract', 'Improvement test abstract.');
     form.set('authors', 'Teszt Szerző');
     form.set('doi', extra.doi || '');
+    form.set('doi_choice', extra.doi ? 'has' : 'none');
+    if (!extra.doi) form.set('consent_zenodo', '1');
     form.set('source_url', extra.source_url || '');
     form.set('source_citation', extra.source_citation || '');
     form.set('references_text', 'Example cited work.');
@@ -151,12 +153,16 @@ describe('OpenAlex, public analysis, homepage, and OAI', () => {
     assert.match(hu, /Hogyan működik a repozitórium/);
     assert.match(hu, /Regisztráció és e-mail-ellenőrzés/);
     assert.match(hu, /Negyedéves újraellenőrzés/);
+    assert.match(hu, /Uniós kötődésű Zenodón/);
+    assert.match(hu, /CERN/);
     assert.match(hu, /class="process-note"/);
     assert.match(hu, /OAI-PMH-csatornájának aratása/);
     assert.match(hu, /OpenAlex-nyilatkozatot/);
     const en = await (await request(null, '/?lang=en')).text();
     assert.match(en, /How the repository works/);
     assert.match(en, /Registration and email verification/);
+    assert.match(en, /EU-linked Zenodo/);
+    assert.match(en, /OpenAIRE/);
     assert.match(en, /class="process-note"/);
     assert.match(en, /OAI-PMH feed/);
     assert.match(en, /OpenAlex declaration/);

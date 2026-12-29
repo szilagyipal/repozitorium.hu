@@ -83,6 +83,12 @@ Stores the outcome, schedules the next recheck in three months, and notifies the
 
 The worker's recheck looks for retractions and corrections of the paper and its cited works in OpenAlex, Crossref, and Paper Flags, and for later OpenAlex works with a near-identical title. It does not perform full-text plagiarism detection.
 
+## Repository status
+
+`GET /api/screening/repository-status`
+
+Returns failed or pending Zenodo DOI registrations and failed withdrawal notifications to connected repositories.
+
 ## Owner review
 
 Papers referred to Pal appear at `/operator?token=<OPERATOR_API_TOKEN>`. Use HTTPS. Prefer a header in later versions if a dedicated operator UI is added.

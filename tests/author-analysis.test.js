@@ -132,6 +132,8 @@ describe('author-only detailed screening analysis', () => {
     form.set('keywords', 'elemzes');
     form.set('academic_field', 'Informatika');
     form.set('paper_language', 'hu');
+    form.set('doi_choice', 'none');
+    form.set('consent_zenodo', '1');
     form.set('references_text', 'Example cited work.');
     form.set('ack_privacy', '1');
     form.set('consent_screening', '1');

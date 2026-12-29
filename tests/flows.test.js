@@ -117,6 +117,7 @@ describe('repozitorium main flows', () => {
     form.set('keywords', 'teszt');
     form.set('academic_field', 'Informatika');
     form.set('paper_language', 'hu');
+    form.set('doi_choice', 'has');
     form.set('doi', '10.0000/test.flow');
     form.set('references_text', 'Example cited work.');
     form.set('ack_privacy', '1');
@@ -248,6 +249,8 @@ describe('repozitorium main flows', () => {
     form.set('title', paperTitle);
     form.set('abstract', 'Teszt');
     form.set('authors', 'Eltérés');
+    form.set('doi_choice', 'none');
+    form.set('consent_zenodo', '1');
     form.set('ack_privacy', '1');
     form.set('consent_screening', '1');
     form.set('consent_publication', '1');

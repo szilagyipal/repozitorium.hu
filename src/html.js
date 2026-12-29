@@ -220,8 +220,23 @@ function analysisVisibilityNotice(locale, kind) {
   return `<aside class="notice" role="note"><p>${escapeHtml(t(locale, key))}</p></aside>`;
 }
 
+function doiDeclarationFields(locale, { doi = '', choice = '', fieldId = 'doi' } = {}) {
+  const selected = choice || (doi ? 'has' : '');
+  return `<fieldset class="doi-declaration" data-doi-declaration>
+          <legend>${escapeHtml(t(locale, 'doiDeclarationLegend'))}</legend>
+          <p class="hint">${escapeHtml(t(locale, 'doiDeclarationLead'))}</p>
+          <label class="check"><input type="radio" name="doi_choice" value="has" required${selected === 'has' ? ' checked' : ''}> ${escapeHtml(t(locale, 'doiChoiceHas'))}</label>
+          <div class="field" data-doi-field>
+            <label for="${escapeHtml(fieldId)}">${escapeHtml(t(locale, 'paperDoiRequired'))}</label>
+            <input id="${escapeHtml(fieldId)}" name="doi" value="${escapeHtml(doi)}" inputmode="text" autocomplete="off">
+          </div>
+          <label class="check"><input type="radio" name="doi_choice" value="none" required${selected === 'none' ? ' checked' : ''}> ${escapeHtml(t(locale, 'doiChoiceNone'))}</label>
+          <label class="check" data-zenodo-consent><input type="checkbox" name="consent_zenodo" value="1"> ${escapeHtml(t(locale, 'consentZenodo'))}</label>
+        </fieldset>`;
+}
+
 function processDiagram(locale) {
-  const steps = [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+  const steps = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({
     n,
     title: t(locale, `processStep${n}Title`),
     text: t(locale, `processStep${n}Text`),
@@ -502,6 +517,7 @@ module.exports = {
   parseFindings,
   detailedAnalysis,
   analysisVisibilityNotice,
+  doiDeclarationFields,
   processDiagram,
   localizeCitationReason,
   citationCheckerSection,

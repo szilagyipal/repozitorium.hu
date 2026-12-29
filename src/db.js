@@ -67,6 +67,11 @@ async function migrate() {
   await ensureColumn('consent_records', 'privacy_notice_date', "VARCHAR(32) NOT NULL DEFAULT ''");
   await ensureColumn('consent_records', 'consent_recheck', 'TINYINT(1) NOT NULL DEFAULT 0');
   await ensureColumn('consent_records', 'consent_deposit', 'TINYINT(1) NOT NULL DEFAULT 0');
+  await ensureColumn('consent_records', 'doi_declaration', "VARCHAR(16) NOT NULL DEFAULT ''");
+  await ensureColumn('consent_records', 'declared_doi', "VARCHAR(255) NOT NULL DEFAULT ''");
+  await ensureColumn('consent_records', 'consent_zenodo', 'TINYINT(1) NOT NULL DEFAULT 0');
+  await ensureColumn('consent_records', 'zenodo_declaration_version', "VARCHAR(64) NOT NULL DEFAULT ''");
+  await ensureColumn('consent_records', 'zenodo_declaration_text', 'TEXT NULL');
   await ensureColumn('consent_records', 'accepted_text', 'MEDIUMTEXT NULL');
   await ensureColumn('consent_records', 'archive_basename', "VARCHAR(255) NOT NULL DEFAULT ''");
   await ensureColumn('consent_records', 'archive_local_markdown', "VARCHAR(512) NOT NULL DEFAULT ''");
@@ -86,6 +91,21 @@ async function migrate() {
   await ensureColumn('consent_records', 'consent_openalex', 'TINYINT(1) NOT NULL DEFAULT 0');
   await ensureColumn('consent_records', 'openalex_declaration_version', "VARCHAR(64) NOT NULL DEFAULT ''");
   await ensureColumn('consent_records', 'openalex_declaration_text', 'TEXT NULL');
+  await ensureColumn('papers', 'doi_declaration', "VARCHAR(16) NOT NULL DEFAULT ''");
+  await ensureColumn('papers', 'zenodo_consent', 'TINYINT(1) NOT NULL DEFAULT 0');
+  await ensureColumn('papers', 'zenodo_consent_at', 'DATETIME NULL');
+  await ensureColumn('papers', 'zenodo_consent_version', "VARCHAR(64) NOT NULL DEFAULT ''");
+  await ensureColumn('papers', 'zenodo_consent_text', 'TEXT NULL');
+  await ensureColumn('papers', 'zenodo_deposition_id', "VARCHAR(64) NOT NULL DEFAULT ''");
+  await ensureColumn('papers', 'zenodo_record_id', "VARCHAR(64) NOT NULL DEFAULT ''");
+  await ensureColumn('papers', 'zenodo_doi', "VARCHAR(255) NOT NULL DEFAULT ''");
+  await ensureColumn('papers', 'zenodo_status', "VARCHAR(32) NOT NULL DEFAULT ''");
+  await ensureColumn('papers', 'zenodo_error', 'TEXT NULL');
+  await ensureColumn('papers', 'zenodo_attempts', 'INT UNSIGNED NOT NULL DEFAULT 0');
+  await ensureColumn('papers', 'zenodo_updated_at', 'DATETIME NULL');
+  await ensureColumn('withdrawal_notices', 'zenodo_deposition_id', "VARCHAR(64) NOT NULL DEFAULT ''");
+  await ensureColumn('withdrawal_notices', 'zenodo_record_id', "VARCHAR(64) NOT NULL DEFAULT ''");
+  await ensureColumn('withdrawal_notices', 'zenodo_doi', "VARCHAR(255) NOT NULL DEFAULT ''");
 }
 
 async function ensureColumn(table, column, definition) {
