@@ -196,7 +196,7 @@ describe('author-only detailed screening analysis', () => {
   function assertAuthorSeesAnalysis(html, published) {
     if (published) {
       assert.match(html, /Vizsgálati eredmény/);
-      assert.match(html, /A pontszámok a közzététel után nyilvánosak/);
+      assert.match(html, /A részletes elemzés alapértelmezés szerint csak a szerző számára látható/);
       assert.doesNotMatch(html, /Nem nyilvános vizsgálati eredmény/);
     } else {
       assert.match(html, /Nem nyilvános vizsgálati eredmény/);
@@ -224,14 +224,13 @@ describe('author-only detailed screening analysis', () => {
 
   function assertPublicHidesAnalysis(html) {
     assert.match(html, /Hivatkozási pontosság|Citation accuracy/);
-    assert.doesNotMatch(html, new RegExp(MARKERS.summary));
     assert.doesNotMatch(html, new RegExp(MARKERS.originality));
     assert.doesNotMatch(html, new RegExp(MARKERS.methodology));
     assert.doesNotMatch(html, new RegExp(MARKERS.concern));
     assert.doesNotMatch(html, new RegExp(MARKERS.modelNote));
     assert.doesNotMatch(html, /Részletes elemzés/);
     assert.doesNotMatch(html, /Detailed analysis/);
-    assert.doesNotMatch(html, /xss-91c3/);
+    assert.doesNotMatch(html, /<script>alert\("xss-91c3"\)<\/script>/);
     assert.doesNotMatch(html, /10.0000\/author.analysis/);
     assert.doesNotMatch(html, /findings_json/);
     assert.doesNotMatch(html, /citation_checker/);
@@ -242,13 +241,13 @@ describe('author-only detailed screening analysis', () => {
   }
 
   const PUBLIC_NOTICE_HU =
-    'Az AI által készített részletes elemzés csak a szerző számára érhető el, a nyilvánosság számára nem látható. A pontszámok azonban nyilvánosan elérhetőek.';
+    'Az AI által készített részletes elemzés alapértelmezés szerint csak a szerző számára érhető el; a szerző dönthet úgy, hogy nyilvánossá teszi. A pontszámok nyilvánosak.';
   const PUBLIC_NOTICE_EN =
-    'The detailed AI-generated analysis is available only to the author and is not shown to the public. The scores, however, are publicly available.';
+    'The detailed AI-generated analysis is available only to the author by default; the author may choose to make it public. The scores are public.';
   const SUBMIT_NOTICE_HU =
-    'Az AI által készített részletes elemzés kizárólag a szerző számára lesz elérhető, a nyilvánosság számára nem. A pontszámok azonban a közzététel jóváhagyása után a nyilvánosság számára is elérhetőek lesznek.';
+    'Az AI által készített részletes elemzés alapértelmezés szerint csak a szerző számára érhető el; a szerző a közzététel után dönthet úgy, hogy nyilvánossá teszi. A pontszámok a közzététel jóváhagyása után nyilvánosak lesznek.';
   const SUBMIT_NOTICE_EN =
-    'The detailed AI-generated analysis will be available only to the author and will not be shown to the public. The scores, however, will become publicly available once you approve publication.';
+    'The detailed AI-generated analysis will be available only to the author by default; after publication the author may choose to make it public. The scores will become public once you approve publication.';
 
   it('shows detailed analysis only to the author before and after publication', async () => {
     const author = await registerAndLogin('author-analysis');

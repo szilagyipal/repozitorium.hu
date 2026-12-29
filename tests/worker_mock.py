@@ -130,7 +130,8 @@ class WorkerMockTests(unittest.TestCase):
         self.assertIn(worker.SYSTEM_RULES, prompt)
         self.assertIn("Write ALL free-text findings in clear, natural academic Hungarian", prompt)
         self.assertIn("whether the paper itself is in English or Hungarian", prompt)
-        self.assertIn("summary, originality_note, methodology_note, concerns, and citations[].note", prompt)
+        self.assertIn("summary, summary_hu, originality_note, methodology_note, concerns, and citations[].note", prompt)
+        self.assertIn("summary_en", prompt)
         self.assertIn("Keep JSON keys in English", prompt)
         self.assertIn("checked, unchecked, problem, verified, invalid, retracted", prompt)
         self.assertIn("Keep exact paper titles, DOIs, ECLIs, URLs, and quoted reference strings verbatim", prompt)
@@ -852,6 +853,49 @@ class WorkerMockTests(unittest.TestCase):
                 os.environ.pop("ANTIGRAVITY_CITATION_CHECKER_MODEL", None)
             else:
                 os.environ["ANTIGRAVITY_CITATION_CHECKER_MODEL"] = previous_model
+
+
+    def test_paperflags_lookup_uses_cache_and_fails_soft(self):
+        calls = {"n": 0}
+
+        def fake_http(url, **kwargs):
+            calls["n"] += 1
+            self.assertIn("paperflags.vercel.app/api/papers?id=", url)
+            if "10.4103/1658-354x.84105" in url:
+                body = json.dumps({
+                    "doi": "10.4103/1658-354X.84105",
+                    "status": "Confirmed fraud",
+                    "finding": "Confirmed fraud",
+                    "publicationAction": "Retracted",
+                    "url": "https://paperflags.vercel.app/paper/mri",
+                }).encode()
+                return 200, {}, body
+            return 404, {}, b'{"error":"Paper not found"}'
+
+        with mock.patch.object(worker, "http", side_effect=fake_http):
+            first = worker.paperflags_lookup("https://doi.org/10.4103/1658-354X.84105")
+            second = worker.paperflags_lookup("10.4103/1658-354X.84105")
+            missing = worker.paperflags_lookup("10.0000/missing")
+        self.assertTrue(first["found"])
+        self.assertEqual(first["publicationAction"], "Retracted")
+        self.assertTrue(worker.paperflags_flagged(first))
+        self.assertEqual(second["url"], first["url"])
+        self.assertFalse(missing["found"])
+        self.assertEqual(calls["n"], 2)
+
+    def test_model_findings_store_hungarian_and_english_public_summaries(self):
+        findings = worker.model_findings(
+            {"provider": "test", "model": "m", "parsed": {
+                "summary": "Magyar összefoglaló",
+                "summary_hu": "Magyar összefoglaló",
+                "summary_en": "English summary",
+                "citations": [],
+            }},
+            [],
+            "pdf",
+        )
+        self.assertEqual(findings["summary_hu"], "Magyar összefoglaló")
+        self.assertEqual(findings["summary_en"], "English summary")
 
 
 if __name__ == "__main__":

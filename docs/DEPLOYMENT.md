@@ -18,6 +18,8 @@ CloudLinux requires `node_modules` in the application root to be a symlink into 
 
 The approved legal texts are version 1.1 and live outside the public repository, in `/home/szilagyipal/repozitorium-private/legal/`. The site loads them from the configured server paths. Keep earlier versions as described in `docs/LEGAL_VERSIONS.md`.
 
+After deploying this version, run `npm run migrate` so the OpenAlex declaration, public-analysis, and OAI tables exist. Then, if already-screened papers need Hungarian public summaries, run `npm run translate-public-summaries`. Copy the updated `screening/worker.py` to the Mac mini.
+
 Registration privacy acknowledgements and per-paper submission declarations are emailed to the user and archived permanently. Set `CONSENT_ARCHIVE_DIR` to a private server directory for local copies, and `CONSENT_ARCHIVE_DRIVE_FOLDER_ID` to a private Google Drive folder for Drive copies. The Drive upload uses the existing Google Drive OAuth client. Do not delete these archive files. Retention cleanup, account deletion, and paper withdrawal must leave the MariaDB consent records and both archive locations intact.
 
 ## Chosen stack

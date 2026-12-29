@@ -67,7 +67,9 @@ Rules enforced by the app:
 
 The worker's models are Grok 4.7 `grok-4.7`, Gemini Helium High `gemini-helium-high`, and, when a third model is required, Gemini Neon High `gemini-4-neon-high`.
 
-The worker may also include a compact `citation_checker` object in each model's `findings`. The website copies that object into the combined screening result and shows it only to the author. Public paper pages receive scores only.
+The worker may also include a compact `citation_checker` object in each model's `findings`. The website copies that object into the combined screening result. Public paper pages show scores and the short public summary. The detailed analysis stays author-only unless the author chooses to publish it.
+
+`GET /api/screening/public-summaries` and `POST /api/screening/public-summaries/:id` let the worker read and update stored public summaries without changing scores.
 
 ## Rechecks
 
@@ -79,7 +81,7 @@ Lists published papers whose three-month recheck is due.
 
 Stores the outcome, schedules the next recheck in three months, and notifies the author.
 
-The worker's recheck looks for retractions and corrections of the paper and its cited works, and for later OpenAlex works with a near-identical title. It does not perform full-text plagiarism detection.
+The worker's recheck looks for retractions and corrections of the paper and its cited works in OpenAlex, Crossref, and Paper Flags, and for later OpenAlex works with a near-identical title. It does not perform full-text plagiarism detection.
 
 ## Owner review
 

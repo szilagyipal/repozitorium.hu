@@ -13,6 +13,7 @@
     "migrate": "node scripts/migrate.js",
     "seed": "node scripts/seed-preview.js",
     "recheck": "node scripts/recheck.js",
+    "translate-public-summaries": "node scripts/translate-public-summaries.js",
     "cleanup": "node scripts/cleanup.js",
     "authorize-drive": "node scripts/authorize-drive.js",
     "check-drive": "node scripts/check-drive-access.js",

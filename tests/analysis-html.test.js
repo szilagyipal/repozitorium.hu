@@ -211,19 +211,19 @@ describe('author-only detailed analysis rendering', () => {
   it('renders the public and submit analysis-visibility notices in Hungarian and English', () => {
     assert.match(
       analysisVisibilityNotice('hu', 'public'),
-      /Az AI által készített részletes elemzés csak a szerző számára érhető el/
+      /alapértelmezés szerint csak a szerző számára érhető el/
     );
     assert.match(
       analysisVisibilityNotice('en', 'public'),
-      /The detailed AI-generated analysis is available only to the author/
+      /available only to the author by default/
     );
     assert.match(
       analysisVisibilityNotice('hu', 'submit'),
-      /kizárólag a szerző számára lesz elérhető/
+      /alapértelmezés szerint csak a szerző számára érhető el/
     );
     assert.match(
       analysisVisibilityNotice('en', 'submit'),
-      /will become publicly available once you approve publication/
+      /available only to the author by default/
     );
   });
 });
