@@ -66,6 +66,7 @@ async function migrate() {
   await ensureColumn('consent_records', 'user_email', "VARCHAR(255) NOT NULL DEFAULT ''");
   await ensureColumn('consent_records', 'privacy_notice_date', "VARCHAR(32) NOT NULL DEFAULT ''");
   await ensureColumn('consent_records', 'consent_recheck', 'TINYINT(1) NOT NULL DEFAULT 0');
+  await ensureColumn('consent_records', 'consent_deposit', 'TINYINT(1) NOT NULL DEFAULT 0');
   await ensureColumn('consent_records', 'accepted_text', 'MEDIUMTEXT NULL');
   await ensureColumn('consent_records', 'archive_basename', "VARCHAR(255) NOT NULL DEFAULT ''");
   await ensureColumn('consent_records', 'archive_local_markdown', "VARCHAR(512) NOT NULL DEFAULT ''");

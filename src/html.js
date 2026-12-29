@@ -225,6 +225,7 @@ function processDiagram(locale) {
     n,
     title: t(locale, `processStep${n}Title`),
     text: t(locale, `processStep${n}Text`),
+    note: n === 6 ? t(locale, 'processStep6Note') : '',
   }));
   const items = steps
     .map(
@@ -233,6 +234,7 @@ function processDiagram(locale) {
         <div>
           <h3>${escapeHtml(step.title)}</h3>
           <p>${escapeHtml(step.text)}</p>
+          ${step.note ? `<p class="process-note" role="note">${escapeHtml(step.note)}</p>` : ''}
         </div>
         ${index < steps.length - 1 ? '<span class="process-rule" aria-hidden="true"></span>' : ''}
       </li>`

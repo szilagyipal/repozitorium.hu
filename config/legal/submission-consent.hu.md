@@ -11,6 +11,8 @@ Beküldés előtt a szerzőnek tudomásul kell vennie az adatkezelési tájékoz
 - ahhoz, hogy az AI-szolgáltatók a feltöltött tanulmányt modelljeik tanítására használják;
 - a tanulmány rendszeres, háromhavonta történő újravizsgálatához, amikor új LLM-ek vagy más mesterséges intelligencia, illetve szuperintelligencia modellek válnak elérhetővé, a visszavonások, javítások és plágium ellenőrzése mellett.
 
+A beküldőnek nyilatkoznia kell arról, hogy jogosult a tanulmányt feltölteni a repozitóriumba, illetve ott elhelyezni, és a tanulmányt CC BY 4.0 licenc alatt nyilvánosan elérhetővé tenni. Ehhez rendelkeznie kell a szükséges jogokkal, vagy a kiadó, illetve a folyóirat szabályzatának meg kell engednie e változat elhelyezését, és harmadik személyek jogai ezt nem akadályozhatják.
+
 A beküldőnek meg kell erősítenie, hogy minden társszerző hozzájárult a vizsgálathoz, az AI-tanításhoz, a háromhavi újravizsgálathoz és a közzétételhez.
 
 A szolgáltatás rögzíti a hozzájárulás változatát és időpontját.

@@ -16,9 +16,11 @@ Passenger loads the startup file with `require()`. `app.js` listens only when it
 
 CloudLinux requires `node_modules` in the application root to be a symlink into its virtual environment. Do not replace that symlink with a normal directory.
 
-The approved legal texts are version 1.1 and live outside the public repository, in `/home/szilagyipal/repozitorium-private/legal/`. The site loads them from the configured server paths. Keep earlier versions as described in `docs/LEGAL_VERSIONS.md`.
+The approved legal texts live outside the public repository, in `/home/szilagyipal/repozitorium-private/legal/`. The site loads them from the configured server paths. Keep earlier versions as described in `docs/LEGAL_VERSIONS.md`. The current approved texts in use on the live site are version 1.2 until the version 1.3 submission consent is copied into that private folder.
 
-After deploying this version, run `npm run migrate` so the OpenAlex declaration, public-analysis, and OAI tables exist. The same command rebuilds OAI-PMH harvest records from published papers. Then, if already-screened papers need Hungarian public summaries, run `npm run translate-public-summaries` to copy summaries whose language is already clear. Papers that still lack a real Hungarian `summary_hu` need `python3 screening/worker.py --regenerate-public-summary <public_id>` on the Mac mini. Copy the updated `screening/worker.py` to the Mac mini.
+After deploying this version, run `npm run migrate` so the OpenAlex declaration, public-analysis, OAI tables, and the `consent_records.consent_deposit` column exist. The same command rebuilds OAI-PMH harvest records from published papers. Then archive the previous Hungarian and English submission-consent files, put the version 1.3 consent texts in the configured private paths, and set `CONSENT_VERSION=1.3`. Do not change `PRIVACY_NOTICE_VERSION` for this update.
+
+If already-screened papers need Hungarian public summaries, run `npm run translate-public-summaries` to copy summaries whose language is already clear. Papers that still lack a real Hungarian `summary_hu` need `python3 screening/worker.py --regenerate-public-summary <public_id>` on the Mac mini. Copy the updated `screening/worker.py` to the Mac mini.
 
 Registration privacy acknowledgements and per-paper submission declarations are emailed to the user and archived permanently. Set `CONSENT_ARCHIVE_DIR` to a private server directory for local copies, and `CONSENT_ARCHIVE_DRIVE_FOLDER_ID` to a private Google Drive folder for Drive copies. The Drive upload uses the existing Google Drive OAuth client. Do not delete these archive files. Retention cleanup, account deletion, and paper withdrawal must leave the MariaDB consent records and both archive locations intact.
 

@@ -9,7 +9,7 @@ The website loads the current texts from server paths:
 - `CONSENT_TEXT_HU_PATH`
 - `CONSENT_TEXT_EN_PATH`
 
-Set `PRIVACY_NOTICE_VERSION`, `PRIVACY_NOTICE_DATE`, and `CONSENT_VERSION` to the values of the texts currently in use. The privacy page displays the privacy notice version and date. Each consent record stores the privacy notice version, the consent version, and the time of consent.
+Set `PRIVACY_NOTICE_VERSION`, `PRIVACY_NOTICE_DATE`, and `CONSENT_VERSION` to the values of the texts currently in use. The privacy page displays the privacy notice version and date. Each consent record stores the privacy notice version, the consent version, and the time of consent. A change to the submission consent, including the author's deposit declaration, needs a new `CONSENT_VERSION`. Older consent records keep the version stored when they were given. The privacy notice version stays unchanged unless that notice itself changes.
 
 ## Keeping earlier versions
 

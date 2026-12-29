@@ -47,6 +47,7 @@ function checkboxSummary(locale, record) {
           `Publication after confirmation: ${record.consentPublication ? 'yes' : 'no'}`,
           `AI training consent: ${record.consentTraining ? 'yes' : 'no'}`,
           `Three-month re-screening consent: ${record.consentRecheck ? 'yes' : 'no'}`,
+          `Right to deposit and publish under CC BY 4.0: ${record.consentDeposit ? 'yes' : 'no'}`,
           `OpenAlex and scholarly index declaration: ${record.consentOpenalex ? 'yes' : 'no'}`,
           `Co-authors agreed: ${record.coauthorsAgreed ? 'yes' : 'no'}`,
         ]
@@ -56,6 +57,7 @@ function checkboxSummary(locale, record) {
           `Közzététel a megerősítés után: ${record.consentPublication ? 'igen' : 'nem'}`,
           `AI-tanítási hozzájárulás: ${record.consentTraining ? 'igen' : 'nem'}`,
           `Háromhavi újravizsgálati hozzájárulás: ${record.consentRecheck ? 'igen' : 'nem'}`,
+          `Jogosultság a feltöltésre és a CC BY 4.0 közzétételre: ${record.consentDeposit ? 'igen' : 'nem'}`,
           `OpenAlex és tudományos index nyilatkozat: ${record.consentOpenalex ? 'igen' : 'nem'}`,
           `Társszerzők hozzájárultak: ${record.coauthorsAgreed ? 'igen' : 'nem'}`,
         ];
@@ -135,6 +137,7 @@ function buildRecordFiles(config, record, now = new Date()) {
       consentPublication: Boolean(record.consentPublication),
       consentTraining: Boolean(record.consentTraining),
       consentRecheck: Boolean(record.consentRecheck),
+      consentDeposit: Boolean(record.consentDeposit),
       consentOpenalex: Boolean(record.consentOpenalex),
       coauthorsAgreed: Boolean(record.coauthorsAgreed),
     },
@@ -210,11 +213,11 @@ async function persistConsentRecord(config, mailer, record, options = {}) {
     `INSERT INTO consent_records
       (user_id, paper_id, record_type, user_name, user_email, privacy_notice_version, privacy_notice_date,
        consent_version, acknowledged_privacy, consent_ai_screening, consent_publication_after_confirm,
-       consent_ai_training, consent_recheck, consent_openalex, openalex_declaration_version, openalex_declaration_text,
+       consent_ai_training, consent_recheck, consent_deposit, consent_openalex, openalex_declaration_version, openalex_declaration_text,
        coauthors_agreed, locale, accepted_text, archive_basename, created_at)
      VALUES
       (:user, :paper, :type, :name, :email, :privacy, :privacyDate, :consent, :ack, :screening, :publication,
-       :training, :recheck, :openalex, :openalexVersion, :openalexText, :coauthors, :locale, :text, :basename, :created)`,
+       :training, :recheck, :deposit, :openalex, :openalexVersion, :openalexText, :coauthors, :locale, :text, :basename, :created)`,
     {
       user: record.userId,
       paper: record.paperId || null,
@@ -229,6 +232,7 @@ async function persistConsentRecord(config, mailer, record, options = {}) {
       publication: record.consentPublication ? 1 : 0,
       training: record.consentTraining ? 1 : 0,
       recheck: record.consentRecheck ? 1 : 0,
+      deposit: record.consentDeposit ? 1 : 0,
       openalex: record.consentOpenalex ? 1 : 0,
       openalexVersion: record.openalexDeclarationVersion || '',
       openalexText: record.openalexDeclarationText || '',

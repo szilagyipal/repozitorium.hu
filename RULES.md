@@ -20,6 +20,7 @@ This repository is the main hub for the website. The rules and methods of the pr
 ### Consent and publication
 
 - Before submitting, authors must acknowledge the privacy notice and give consent.
+- The submitter must declare that they are entitled to upload or deposit the paper in the repository and to make it publicly available under CC BY 4.0. This includes holding the necessary rights, or the publisher's or journal's policy permitting deposit of that version, and no third-party rights preventing it.
 - The submitter must confirm that all co-authors agreed to screening, AI training, and publication.
 - As part of the submission consent, authors expressly allow:
   - publication of the screening results;

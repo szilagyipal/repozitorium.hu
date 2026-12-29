@@ -116,7 +116,24 @@ describe('consent email and archive', () => {
     });
     const submitHtml = await (await request(jar, '/submit')).text();
     assert.match(submitHtml, /three-month re-screening|háromhavonta/);
+    assert.match(submitHtml, /name="consent_deposit"/);
+    assert.match(submitHtml, /CC BY 4.0/);
     const csrf = (submitHtml.match(/name="_csrf" value="([a-f0-9]+)"/) || [])[1];
+    const incomplete = new FormData();
+    incomplete.set('_csrf', csrf);
+    incomplete.set('title', `Missing deposit ${Date.now()}`);
+    incomplete.set('abstract', 'Consent archive test.');
+    incomplete.set('authors', 'Consent Author');
+    incomplete.set('ack_privacy', '1');
+    incomplete.set('consent_screening', '1');
+    incomplete.set('consent_publication', '1');
+    incomplete.set('consent_training', '1');
+    incomplete.set('consent_recheck', '1');
+    incomplete.set('coauthors_agreed', '1');
+    incomplete.set('paper', new Blob([minimalPdf('missing-deposit', 'body')], { type: 'application/pdf' }), 'paper.pdf');
+    const rejected = await request(jar, '/submit', { method: 'POST', body: incomplete });
+    assert.equal(rejected.status, 302);
+    assert.equal(rejected.headers.get('location'), '/submit');
     const form = new FormData();
     form.set('_csrf', csrf);
     const title = `Consent paper ${Date.now()}`;
@@ -128,6 +145,7 @@ describe('consent email and archive', () => {
     form.set('consent_publication', '1');
     form.set('consent_training', '1');
     form.set('consent_recheck', '1');
+    form.set('consent_deposit', '1');
     form.set('coauthors_agreed', '1');
     form.set('paper', new Blob([minimalPdf(title, 'body')], { type: 'application/pdf' }), 'paper.pdf');
     const submitted = await request(jar, '/submit', { method: 'POST', body: form });
@@ -140,9 +158,13 @@ describe('consent email and archive', () => {
     );
     assert.equal(submission.length, 1);
     assert.equal(submission[0].consent_recheck, 1);
+    assert.equal(submission[0].consent_deposit, 1);
+    assert.equal(submission[0].consent_version, 'consent-archive-1');
     const submissionMail = await query(`SELECT * FROM preview_emails WHERE to_email = :email ORDER BY id DESC`, { email });
     assert.match(submissionMail[0].body_text, new RegExp(title));
     assert.match(submissionMail[0].body_text, new RegExp(papers[0].public_id));
+    assert.match(submissionMail[0].body_text, /Right to deposit and publish under CC BY 4.0: yes|Jogosultság a feltöltésre és a CC BY 4.0 közzétételre: igen/);
+    assert.match(submissionMail[0].body_text, /consent-archive-1/);
     assert.ok(driveUploads.length >= 4);
 
     const localMarkdown = submission[0].archive_local_markdown;

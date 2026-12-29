@@ -11,6 +11,8 @@ Before submitting, the author must acknowledge the privacy notice and expressly 
 - use of the uploaded paper by AI providers to train their models;
 - regular three-month re-screening of the paper as new LLMs or other artificial intelligence and superintelligence models become available, in addition to checks for retractions, corrections, and plagiarism.
 
+The submitter must declare that they are entitled to upload the paper to the repository, or otherwise deposit it there, and to make it publicly available under CC BY 4.0. They must hold the necessary rights, or the publisher's or journal's policy must permit deposit of this version, and no third-party rights may prevent this.
+
 The submitter must confirm that all co-authors agreed to screening, AI training, three-month re-screening, and publication.
 
 The service records the consent version and the time of consent.
