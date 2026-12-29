@@ -118,6 +118,7 @@ function loadConfig() {
     oai: {
       repositoryName: 'repozitorium.hu',
       adminEmail: 'repozitorium@jovogazdasag.eu',
+      pageSize: Number(process.env.OAI_PAGE_SIZE || 50),
     },
   };
 }

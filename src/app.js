@@ -38,7 +38,7 @@ const { discoverPublications, materializeCandidate, optionalHttpUrl, safeHttpUrl
 const { persistConsentRecord } = require('./consent-archive');
 const { declarationRecord } = require('./openalex-declaration');
 const { storeOpenAlexMatch } = require('./openalex-match');
-const { handleOai, upsertPublishedRecord, markDeletedIfPresent } = require('./oai-pmh');
+const { handleOai, upsertPublishedRecord, markDeletedIfPresent, refreshHarvestRecords } = require('./oai-pmh');
 const { pickPublicSummary, parseFindings } = require('./public-summary');
 
 const upload = multer({
@@ -75,6 +75,7 @@ async function createApp(options = {}) {
 
   createPool(config);
   await migrate();
+  await refreshHarvestRecords(config);
   await runRetentionCleanup();
   startRetentionSchedule();
   const mailer = createMailer(config);
@@ -102,6 +103,13 @@ async function createApp(options = {}) {
 
   app.use(async (req, res, next) => {
     try {
+      if (req.path === '/oai') {
+        req.locale = 'hu';
+        req.user = null;
+        req.session = null;
+        req.flash = '';
+        return next();
+      }
       const langQuery = req.query.lang;
       if (langQuery) {
         res.cookie('repo_lang', normalizeLocale(langQuery), { sameSite: 'lax', path: '/' });
@@ -1912,14 +1920,19 @@ async function createApp(options = {}) {
     }
   });
 
-  app.get('/oai', async (req, res, next) => {
+  async function sendOai(req, res, next) {
     try {
-      const xml = await handleOai(config, req.query);
-      res.type('text/xml').send(xml);
+      const payload = req.method === 'POST' ? req.body : req.query;
+      const xml = await handleOai(config, payload);
+      res.setHeader('Content-Type', 'text/xml; charset=utf-8');
+      res.send(xml);
     } catch (err) {
       next(err);
     }
-  });
+  }
+
+  app.get('/oai', sendOai);
+  app.post('/oai', sendOai);
 
   app.get('/account/papers/:id/analysis-public', async (req, res, next) => {
     try {
